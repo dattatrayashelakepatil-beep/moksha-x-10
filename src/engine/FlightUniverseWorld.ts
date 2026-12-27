@@ -779,6 +779,8 @@ export class FlightUniverseWorld {
   private readonly createdTextures: THREE.Texture[] = []
   private readonly interactiveBanners: THREE.Object3D[] = []
   private readonly raycaster = new THREE.Raycaster()
+  private readonly _pickNdc = new THREE.Vector2()
+  private readonly _visiblePickTargets: THREE.Object3D[] = []
   private readonly stationFocusFrames: Partial<
     Record<
       UniverseStationId,
@@ -1486,8 +1488,24 @@ export class FlightUniverseWorld {
     openIndex?: boolean
   } | null {
     if (this.interactiveBanners.length === 0) return null
-    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera)
-    const hits = this.raycaster.intersectObjects(this.interactiveBanners, true)
+    this._visiblePickTargets.length = 0
+    for (let i = 0; i < this.interactiveBanners.length; i++) {
+      const obj = this.interactiveBanners[i]
+      let cur: THREE.Object3D | null = obj
+      let vis = true
+      while (cur) {
+        if (!cur.visible) {
+          vis = false
+          break
+        }
+        cur = cur.parent
+      }
+      if (vis) this._visiblePickTargets.push(obj)
+    }
+    if (this._visiblePickTargets.length === 0) return null
+    this._pickNdc.set(ndcX, ndcY)
+    this.raycaster.setFromCamera(this._pickNdc, camera)
+    const hits = this.raycaster.intersectObjects(this._visiblePickTargets, true)
     for (const hit of hits) {
       let cur: THREE.Object3D | null = hit.object
       let visible = true
@@ -1715,6 +1733,11 @@ export class FlightUniverseWorld {
         await this.populatePassages(0)
         if (this.disposed) return
 
+        // Freeze static world-locked transforms to eliminate per-frame matrix multiplications
+        this.freezeStaticHierarchy(this.backdropGroup)
+        this.freezeStaticHierarchy(this.passageGroup)
+        this.freezeStaticHierarchy(this.indexGroup)
+
         // Pre-warm detached homeGroup shaders before entry (never flashes unfinished geometry)
         await this.prewarmDetachedGroup(this.homeGroup)
       })()
@@ -1762,9 +1785,20 @@ export class FlightUniverseWorld {
     await Promise.all([texturesTask, ...stationTasks])
   }
 
+  private freezeStaticHierarchy(root: THREE.Object3D): void {
+    root.updateMatrixWorld(true)
+    root.traverse((obj) => {
+      if (obj !== root) {
+        obj.matrixAutoUpdate = false
+      }
+    })
+  }
+
   private commitStagingChildren(staging: THREE.Group, dest: THREE.Group): void {
     while (staging.children.length > 0) {
-      dest.add(staging.children[0])
+      const child = staging.children[0]
+      dest.add(child)
+      this.freezeStaticHierarchy(child)
     }
   }
 
@@ -2726,11 +2760,11 @@ export class FlightUniverseWorld {
     }
     this.lastProgress = progress
 
-    // Keep passages visible well beyond the 138m atmospheric fog wall (0.42 ≈ 160m)
-    // so arches emerge smoothly out of obsidian-amber haze instead of popping on/off.
+    // Keep passages visible beyond the 138m atmospheric fog wall (0.368 ≈ 141m)
+    // so arches emerge smoothly out of haze while culling distant off-screen segments.
     for (let i = 0; i < this.passageSegments.length; i++) {
       const seg = this.passageSegments[i]
-      seg.group.visible = Math.abs(progress - seg.p) <= 0.42
+      seg.group.visible = Math.abs(progress - seg.p) <= 0.368
     }
 
     const dawnBlend = Math.min(1, weights.closing * 1.15 + weights.visit * 0.35)
@@ -2796,10 +2830,10 @@ export class FlightUniverseWorld {
     if (prev1 && !this.stationReady[prev1]) void this.ensureStationLoaded(prev1, 1)
     this.waitingForUpcoming = waitingForUpcoming
 
-    // Wide visibility window (0.42 ≈ 160m, strictly beyond the 138m fog wall!)
+    // Wide visibility window (0.368 ≈ 141m, strictly beyond the 138m fog wall!)
     // Prepared stations continuously exist and emerge organically through distance fog — ZERO pop-in.
     const updateStationVis = (id: UniverseStationId, grp: THREE.Group, focusProgress: number) => {
-      const shouldShow = this.stationReady[id] && Math.abs(progress - focusProgress) <= 0.42
+      const shouldShow = this.stationReady[id] && Math.abs(progress - focusProgress) <= 0.368
       grp.visible = shouldShow
       const targetFade = shouldShow ? 1 : 0
       this.stationFade[id] += (targetFade - this.stationFade[id]) * 0.14

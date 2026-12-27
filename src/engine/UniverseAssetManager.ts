@@ -167,6 +167,8 @@ export class UniverseAssetManager {
   private readonly queue: Array<QueuedTask<unknown>> = []
   private activeCount = 0
   private readonly maxConcurrency: number
+  private readonly pendingGpuUploads: Array<{ renderer: THREE.WebGLRenderer; tex: THREE.Texture }> = []
+  private gpuUploadRaf = 0
   private disposed = false
 
   constructor(maxConcurrency = 4) {
@@ -529,15 +531,37 @@ export class UniverseAssetManager {
 
   public preinitTexture(renderer: THREE.WebGLRenderer | null | undefined, tex: THREE.Texture): void {
     if (this.disposed || !renderer) return
-    try {
-      renderer.initTexture(tex)
-    } catch {
-      // Ignore non-fatal GPU pre-upload errors
+    this.pendingGpuUploads.push({ renderer, tex })
+    if (this.gpuUploadRaf === 0 && typeof window !== 'undefined' && window.requestAnimationFrame) {
+      const drain = () => {
+        this.gpuUploadRaf = 0
+        if (this.disposed) {
+          this.pendingGpuUploads.length = 0
+          return
+        }
+        const next = this.pendingGpuUploads.shift()
+        if (next) {
+          try {
+            next.renderer.initTexture(next.tex)
+          } catch {
+            // Ignore non-fatal GPU pre-upload errors
+          }
+        }
+        if (this.pendingGpuUploads.length > 0) {
+          this.gpuUploadRaf = window.requestAnimationFrame(drain)
+        }
+      }
+      this.gpuUploadRaf = window.requestAnimationFrame(drain)
     }
   }
 
   public dispose(): void {
     this.disposed = true
+    if (this.gpuUploadRaf !== 0 && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(this.gpuUploadRaf)
+      this.gpuUploadRaf = 0
+    }
+    this.pendingGpuUploads.length = 0
     while (this.queue.length > 0) {
       const task = this.queue.shift()
       task?.resolve(null)

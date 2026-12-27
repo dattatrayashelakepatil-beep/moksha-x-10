@@ -253,18 +253,37 @@ export const FlightUniverseStage = forwardRef<
     const isCanvasTarget = (target: EventTarget | null): target is HTMLCanvasElement =>
       target instanceof HTMLCanvasElement
 
+    let lastCursorActive = false
+    let lastMoveTime = 0
+    let lastMoveX = -100
+    let lastMoveY = -100
+
     const setHoverCursor = (canvas: HTMLCanvasElement | null, active: boolean) => {
+      if (active === lastCursorActive) return
+      lastCursorActive = active
       const value = active ? 'pointer' : ''
       document.body.style.cursor = value
       if (canvas) canvas.style.cursor = value
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      // Skip raycasting while dragging a mouse button
+      if (e.buttons !== 0) return
       if (!isCanvasTarget(e.target)) {
-        setHoveredBanner(null)
-        setHoverCursor(null, false)
+        if (lastCursorActive) {
+          setHoveredBanner(null)
+          setHoverCursor(null, false)
+        }
         return
       }
+      const now = performance.now()
+      const dx = e.clientX - lastMoveX
+      const dy = e.clientY - lastMoveY
+      if (now - lastMoveTime < 64 || dx * dx + dy * dy < 9) return
+      lastMoveTime = now
+      lastMoveX = e.clientX
+      lastMoveY = e.clientY
+
       const hit = onPickBanner(e.clientX, e.clientY)
       if (hit) {
         setHoveredBanner((prev) =>
@@ -275,7 +294,7 @@ export const FlightUniverseStage = forwardRef<
             : { stationId: hit.stationId, label: hit.label, openIndex: hit.openIndex }
         )
         setHoverCursor(e.target, true)
-      } else {
+      } else if (lastCursorActive) {
         setHoveredBanner(null)
         setHoverCursor(e.target, false)
       }
