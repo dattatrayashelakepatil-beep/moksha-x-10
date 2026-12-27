@@ -607,6 +607,7 @@ export class PhoenixEngine {
     this.bloomActive = this.bloomSupported && syncedProfile.bloomEnabled
 
     this.canvas.addEventListener('webglcontextlost', this.handleContextLost)
+    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored)
   }
 
   private ensureComposer(): EffectComposer | null {
@@ -1918,7 +1919,8 @@ export class PhoenixEngine {
     if (enabled && !this.universeWorld && this.scene) {
       this.universeWorld = new FlightUniverseWorld(this.viewportTier, this.qualityTier)
       this.universeWorld.setPixelRatio(this.renderer?.getPixelRatio() ?? 1)
-      this.universeWorld.setQualityScale(devicePerformanceManager.getProfile().fireScale)
+      const profile = devicePerformanceManager.getProfile()
+      this.universeWorld.setQualityScale(profile.fireScale, profile.universeCullWindow)
       this.scene.add(this.universeWorld.group)
       void this.universeWorld.preloadFirstEnvironment(this.renderer, this.camera)
     }
@@ -2361,7 +2363,7 @@ export class PhoenixEngine {
     this.fireEffects?.setQualityScale(profile.fireScale)
     this.particleAssembly?.setQualityScale(profile.assemblyScale)
     this.realms?.setQualityScale(profile.fireScale)
-    this.universeWorld?.setQualityScale(profile.fireScale)
+    this.universeWorld?.setQualityScale(profile.fireScale, profile.universeCullWindow)
 
     // Keep secondary lights visible=true across all quality tiers so switching profiles
     // never alters scene lightsHash or forces a full-scene MeshStandardMaterial recompile.
@@ -2406,6 +2408,14 @@ export class PhoenixEngine {
       this.goldenFeather?.setPixelRatio(dpr)
     }
     void tier
+  }
+
+  private handleContextRestored = (): void => {
+    if (this.isDisposed) return
+    this.isContextLost = false
+    this.applyQualityTier(devicePerformanceManager.getTier())
+    this.resume()
+    this.startLoop()
   }
 
   private handleVisibilityChange = (): void => {
@@ -2983,8 +2993,9 @@ export class PhoenixEngine {
             dawnBlend
           )
           const waiting = this.universeWorld.getWaitingForUpcoming()
-          const targetNear = waiting ? 24 : 44
-          const targetFar = waiting ? 72 : 138
+          const profileFogFar = devicePerformanceManager.getProfile().universeFogFar
+          const targetNear = waiting ? 24 : Math.round(profileFogFar * 0.32)
+          const targetFar = waiting ? Math.min(72, profileFogFar) : profileFogFar
           this.universeFog.near += (targetNear - this.universeFog.near) * 0.08
           this.universeFog.far += (targetFar - this.universeFog.far) * 0.08
         } else if (this.realms && sample) {
@@ -3605,6 +3616,7 @@ export class PhoenixEngine {
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost)
+    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored)
 
     this.ashesWorld?.dispose()
     this.ashesWorld = null

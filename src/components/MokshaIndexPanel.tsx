@@ -31,7 +31,7 @@ export function MokshaIndexRail({
             soundEngine.playUiCue('chapter')
             onOpenFullIndex()
           }}
-          className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] rounded-[5px] border border-[#A98743]/45 bg-[#0A0705]/82 backdrop-blur-md text-[#FFF0D6] hover:border-[#FFC15A] font-mono text-[10px] uppercase tracking-[0.18em] cursor-pointer"
+          className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[44px] rounded-[5px] border border-[#A98743]/45 bg-[#0A0705]/82 backdrop-blur-md text-[#FFF0D6] hover:border-[#FFC15A] font-mono text-[10px] uppercase tracking-[0.18em] cursor-pointer"
         >
           <Compass className="w-3.5 h-3.5 text-[#FFC15A]" aria-hidden="true" />
           <span>Index · 01–08</span>

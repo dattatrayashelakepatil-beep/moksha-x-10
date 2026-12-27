@@ -108,13 +108,13 @@ export function Navbar({
             : 'bg-[#080604]/28 backdrop-blur-[4px] border-[#A98743]/12'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 lg:px-10 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-8 lg:px-10 h-16 flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Left: MOKSHA X Identity */}
           <button
             type="button"
             onClick={handleHome}
             aria-label="MOKSHA X — Return to homepage"
-            className="font-display text-sm sm:text-base font-medium tracking-[0.2em] text-[#FFF0D6] hover:text-[#E8C98D] transition-colors cursor-pointer shrink-0 py-2"
+            className="font-display text-[13px] sm:text-base font-medium tracking-[0.14em] sm:tracking-[0.2em] text-[#FFF0D6] hover:text-[#E8C98D] transition-colors cursor-pointer shrink-0 py-2"
           >
             MOKSHA <span className="text-gold">{festival.edition.roman}</span>
           </button>
@@ -156,7 +156,7 @@ export function Navbar({
           </nav>
 
           {/* Right: Fly Bird + My Plan + Persistent Register CTA + Sound + Mobile Menu */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {onFlyBirdClick && flyBirdAvailable && (
               <MokshaButton
                 variant="special"
@@ -181,7 +181,7 @@ export function Navbar({
                   onOpenPlan()
                 }}
                 aria-label={`Open My Plan (${planCount} saved)`}
-                className="moksha-btn-secondary min-h-[38px] px-2.5 text-xs"
+                className="moksha-btn-secondary min-h-[44px] sm:min-h-[38px] px-1.5 sm:px-2.5 text-xs"
               >
                 <Bookmark
                   className={`w-4 h-4 ${planCount > 0 ? 'text-[#E6A93C] fill-[#E6A93C]/25' : 'text-[#D8C5A5]'}`}
@@ -199,7 +199,7 @@ export function Navbar({
                   soundEngine.playUiCue('cta')
                   onRegisterClick()
                 }}
-                className="uppercase tracking-[0.12em] text-[11px] sm:text-xs px-3.5 sm:px-4 min-h-[38px]"
+                className="uppercase tracking-[0.08em] sm:tracking-[0.12em] text-[10px] sm:text-xs px-2 sm:px-4 min-h-[44px] sm:min-h-[38px]"
               >
                 Register
               </MokshaButton>
@@ -210,7 +210,7 @@ export function Navbar({
               onClick={() => void soundEngine.toggle()}
               aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
               aria-pressed={soundEnabled}
-              className="inline-flex moksha-btn-icon h-[38px] w-[38px] min-h-[38px] min-w-[38px]"
+              className="inline-flex moksha-btn-icon h-[44px] w-[44px] sm:h-[38px] sm:w-[38px] min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px]"
             >
               {soundEnabled ? (
                 <Volume2 className="w-4 h-4 text-[#E6A93C]" aria-hidden="true" />
@@ -224,7 +224,7 @@ export function Navbar({
               onClick={() => setMenuState(!menuOpen)}
               aria-expanded={menuOpen}
               aria-label="Open navigation menu"
-              className="xl:hidden moksha-btn-icon h-10 w-10 min-h-[40px] min-w-[40px]"
+              className="xl:hidden moksha-btn-icon h-11 w-11 sm:h-10 sm:w-10 min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px]"
             >
               <Menu className="w-5 h-5" aria-hidden="true" />
             </button>

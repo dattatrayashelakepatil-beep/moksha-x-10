@@ -790,6 +790,7 @@ export class FlightUniverseWorld {
 
   private disposed = false
   private qualityScale = 1.0
+  private cullWindow = 0.368
   private readonly isCompact: boolean
   private lastProgress = 0
   private scrollDirection: 'forward' | 'reverse' = 'forward'
@@ -2719,8 +2720,11 @@ export class FlightUniverseWorld {
     this.splineDustMat.uniforms.uPixelRatio.value = Math.min(dpr, 2)
   }
 
-  public setQualityScale(scale: number): void {
+  public setQualityScale(scale: number, cullWindow?: number): void {
     this.qualityScale = THREE.MathUtils.clamp(scale, 0.45, 1.0)
+    if (typeof cullWindow === 'number' && Number.isFinite(cullWindow)) {
+      this.cullWindow = THREE.MathUtils.clamp(cullWindow, 0.25, 0.42)
+    }
     this.splineDustGeo.setDrawRange(
       0,
       Math.max(40, Math.round(this.splineDustMaxCount * this.qualityScale))
@@ -2760,11 +2764,11 @@ export class FlightUniverseWorld {
     }
     this.lastProgress = progress
 
-    // Keep passages visible beyond the 138m atmospheric fog wall (0.368 ≈ 141m)
+    // Keep passages visible beyond the adaptive atmospheric fog wall
     // so arches emerge smoothly out of haze while culling distant off-screen segments.
     for (let i = 0; i < this.passageSegments.length; i++) {
       const seg = this.passageSegments[i]
-      seg.group.visible = Math.abs(progress - seg.p) <= 0.368
+      seg.group.visible = Math.abs(progress - seg.p) <= this.cullWindow
     }
 
     const dawnBlend = Math.min(1, weights.closing * 1.15 + weights.visit * 0.35)
@@ -2830,10 +2834,9 @@ export class FlightUniverseWorld {
     if (prev1 && !this.stationReady[prev1]) void this.ensureStationLoaded(prev1, 1)
     this.waitingForUpcoming = waitingForUpcoming
 
-    // Wide visibility window (0.368 ≈ 141m, strictly beyond the 138m fog wall!)
-    // Prepared stations continuously exist and emerge organically through distance fog — ZERO pop-in.
+    // Wide visibility window strictly beyond the adaptive fog wall — ZERO pop-in.
     const updateStationVis = (id: UniverseStationId, grp: THREE.Group, focusProgress: number) => {
-      const shouldShow = this.stationReady[id] && Math.abs(progress - focusProgress) <= 0.368
+      const shouldShow = this.stationReady[id] && Math.abs(progress - focusProgress) <= this.cullWindow
       grp.visible = shouldShow
       const targetFade = shouldShow ? 1 : 0
       this.stationFade[id] += (targetFade - this.stationFade[id]) * 0.14

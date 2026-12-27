@@ -1136,7 +1136,7 @@ export const FlightUniverseStage = forwardRef<
                 onClick={() => onFlyToStation('home')}
                 aria-label="Return to Home Origin"
                 title="Return to Home"
-                className="inline-flex items-center justify-center w-9 h-9 text-[#E8C98D] hover:text-[#FFF0D6] hover:bg-[#A98743]/12 transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] text-[#E8C98D] hover:text-[#FFF0D6] hover:bg-[#A98743]/12 transition-colors cursor-pointer"
               >
                 <Home className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -1147,7 +1147,7 @@ export const FlightUniverseStage = forwardRef<
               onClick={onToggleCalmMode}
               aria-pressed={calmMode}
               title={calmMode ? 'Calm Camera enabled (minimal roll)' : 'Enable Calm Camera mode'}
-              className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
                 calmMode
                   ? 'bg-[#A98743]/20 text-[#FFF0D6]'
                   : 'text-[#D8C5A5]/85 hover:text-[#FFF0D6] hover:bg-[#A98743]/10'
@@ -1167,7 +1167,7 @@ export const FlightUniverseStage = forwardRef<
                 onClick={() => setQualityOpen((o) => !o)}
                 aria-expanded={qualityOpen}
                 aria-label="Graphics quality settings"
-                className="inline-flex items-center justify-center w-9 h-9 text-[#D8C5A5] hover:text-[#FFF0D6] hover:bg-[#A98743]/10 transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] text-[#D8C5A5] hover:text-[#FFF0D6] hover:bg-[#A98743]/10 transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -1211,7 +1211,7 @@ export const FlightUniverseStage = forwardRef<
                 setIndexOverlayOpen(true)
               }}
               aria-label="Open MOKSHA X Index"
-              className="inline-flex items-center gap-1.5 px-3 min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-[#E8C98D] hover:text-[#FFF0D6] hover:bg-[#A98743]/12 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-[#E8C98D] hover:text-[#FFF0D6] hover:bg-[#A98743]/12 transition-colors cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5 text-[#FFC15A]" aria-hidden="true" />
               <span>Index</span>

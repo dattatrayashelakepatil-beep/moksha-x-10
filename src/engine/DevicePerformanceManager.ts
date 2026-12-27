@@ -50,6 +50,10 @@ export interface QualityProfile {
   awakeningDprCap: number
   awakeningParticleScale: number
   deferSecondaryAssets: boolean
+  /** Normalized culling distance beyond fog wall so distant geometry scales with tier without pop-in */
+  universeCullWindow: number
+  /** Adaptive fog far plane matched to universeCullWindow for each quality tier */
+  universeFogFar: number
 }
 
 export interface PerformanceTelemetry {
@@ -178,7 +182,7 @@ export function buildQualityProfile(
   if (isSoftwareGl || tier === 'performance') {
     return {
       tier: 'performance',
-      dprCap: 1.0,
+      dprCap: mobileLike ? 0.85 : 1.0,
       antialias: false,
       bloomEnabled: false,
       bloomDiv: 4,
@@ -196,16 +200,18 @@ export function buildQualityProfile(
       envMapIntensityScale: 0.78,
       tunnelStreamRatio: 0.44,
       anisotropyCap: 2,
-      awakeningDprCap: 1.0,
+      awakeningDprCap: mobileLike ? 0.85 : 1.0,
       awakeningParticleScale: 0.55,
       deferSecondaryAssets: true,
+      universeCullWindow: 0.27,
+      universeFogFar: 98,
     }
   }
 
   if (tier === 'balanced') {
     return {
       tier: 'balanced',
-      dprCap: mobileLike ? 1.15 : 1.25,
+      dprCap: mobileLike ? 1.1 : 1.25,
       antialias: !mobileLike,
       bloomEnabled: false,
       bloomDiv: 3,
@@ -223,9 +229,11 @@ export function buildQualityProfile(
       envMapIntensityScale: 0.9,
       tunnelStreamRatio: 0.72,
       anisotropyCap: 4,
-      awakeningDprCap: mobileLike ? 1.15 : 1.35,
+      awakeningDprCap: mobileLike ? 1.1 : 1.35,
       awakeningParticleScale: 0.78,
       deferSecondaryAssets: mobileLike,
+      universeCullWindow: 0.32,
+      universeFogFar: 116,
     }
   }
 
@@ -253,6 +261,8 @@ export function buildQualityProfile(
       awakeningDprCap: mobileLike ? 1.25 : 1.5,
       awakeningParticleScale: 0.95,
       deferSecondaryAssets: false,
+      universeCullWindow: 0.368,
+      universeFogFar: 138,
     }
   }
 
@@ -280,6 +290,8 @@ export function buildQualityProfile(
     awakeningDprCap: mobileLike ? 1.35 : 1.75,
     awakeningParticleScale: 1.0,
     deferSecondaryAssets: false,
+    universeCullWindow: 0.368,
+    universeFogFar: 138,
   }
 }
 
@@ -385,6 +397,42 @@ export class DevicePerformanceManager {
     this.preference = saved
     this.currentTier = this.resolveEffectiveTier(saved, initialTier)
     this.currentProfile = this.computeProfile(this.currentTier)
+    this.probeBatteryStatus()
+  }
+
+  private probeBatteryStatus(): void {
+    if (typeof navigator === 'undefined') return
+    const nav = navigator as Navigator & {
+      getBattery?: () => Promise<{
+        level: number
+        charging: boolean
+        addEventListener: (ev: string, cb: () => void) => void
+      }>
+    }
+    if (typeof nav.getBattery !== 'function') return
+    void nav
+      .getBattery()
+      .then((battery) => {
+        const evaluate = () => {
+          const { maxAutoTier } = resolveInitialTierFromCapabilities(this.capabilities)
+          let nextCap = maxAutoTier
+          if (!battery.charging && battery.level <= 0.15) {
+            nextCap = 'performance'
+          } else if (!battery.charging && battery.level <= 0.22 && TIER_ORDER.indexOf(maxAutoTier) > 1) {
+            nextCap = 'balanced'
+          }
+          this.maxAutoTier = nextCap
+          if (this.preference === 'auto' && TIER_ORDER.indexOf(this.currentTier) > TIER_ORDER.indexOf(nextCap)) {
+            this.applyTier(nextCap, typeof performance !== 'undefined' ? performance.now() : 0)
+          }
+        }
+        evaluate()
+        battery.addEventListener('levelchange', evaluate)
+        battery.addEventListener('chargingchange', evaluate)
+      })
+      .catch(() => {
+        // Battery API unavailable or restricted
+      })
   }
 
   private readSavedPreference(): QualityPreference {
