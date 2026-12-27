@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { TUNNEL_CONSTANTS, TUNNEL_WAYPOINTS } from './risesFromAshesLogic'
 
 const _colLockedArch = new THREE.Color('#1f1915')
@@ -181,9 +182,10 @@ export class TunnelAndPortal {
     const gateGroup = new THREE.Group()
     gateGroup.position.set(entrancePt.x, 0, entrancePt.z + 1.2)
 
-    const stonePillarGeo = new THREE.BoxGeometry(3.4, 24.0, 3.6)
-    const seamGeo = new THREE.BoxGeometry(3.55, 0.24, 3.72)
-    const keystoneGeo = new THREE.BoxGeometry(5.6, 2.8, 3.4)
+    // Tapered, faceted columns + banded kintsugi rings + bevelled keystone (no raw boxes)
+    const stonePillarGeo = new THREE.CylinderGeometry(1.55, 2.05, 24.0, 10, 1)
+    const seamGeo = new THREE.CylinderGeometry(1.95, 1.95, 0.24, 10, 1)
+    const keystoneGeo = new RoundedBoxGeometry(5.6, 2.8, 3.4, 3, 0.35)
     const socketGeo = new THREE.OctahedronGeometry(0.92, 0)
     socketGeo.scale(0.75, 1.45, 0.75)
     const socketFrameGeo = new THREE.TorusGeometry(1.15, 0.16, 8, 16)

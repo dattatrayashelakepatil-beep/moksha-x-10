@@ -268,11 +268,15 @@ export class PhoenixEngine {
   private ashesSlowFpsStreak = 0
   private ashesContextLostExit: (() => void) | null = null
   private phoenixAssetLoaded = false
+  private universePreloadStarted = false
   private openworldRuinsReady = false
   private openworldCrystalsReady = false
   private deferredEnvTimer: number | null = null
   private deferredFeatherTimer: number | null = null
   private readonly ashesFog = new THREE.FogExp2('#090706', 0.0155)
+  private readonly universeFog = new THREE.Fog('#110a06', 44, 138)
+  private readonly universeNightFogColor = new THREE.Color('#110a06')
+  private readonly universeDawnFogColor = new THREE.Color('#26140a')
   private tmpChestWorld = new THREE.Vector3()
   private hasPrevPhoenixPos = false
   private prevPortalCrossed = false
@@ -949,9 +953,67 @@ export class PhoenixEngine {
   private finishAssetReady(usedFallback: boolean): void {
     if (this.isDisposed) return
     if (this.universeMode && this.universeWorld && !this.ashesIntroActive) {
+      if (this.universePreloadStarted) return
+      this.universePreloadStarted = true
       this.ensureEnvIbl()
-      // Non-blocking background preload so particle rendering is never stalled
-      void this.universeWorld.preloadFirstEnvironment(this.renderer, this.camera)
+      const world = this.universeWorld
+      world.recordExternalAsset('/assets/phoenix/phoenix_v2.glb', !usedFallback)
+
+      const unsub = world.subscribeAssetProgress((snap) => {
+        if (this.isDisposed) return
+        const entryPct = Math.min(99, Math.max(12, Math.round(snap.entryPercent)))
+        const stage =
+          entryPct < 45
+            ? 'Preparing the Phoenix Universe'
+            : entryPct < 80
+              ? 'Preparing Horizon & Home Origin'
+              : 'Preloading Gateway of Culture'
+        this.emitLoadProgress({
+          progress: entryPct,
+          universePercent: snap.universePercent,
+          stage,
+          phase: entryPct < 75 ? 'reconstruct' : 'ignite',
+          ready: false,
+          error: null,
+          ...(usedFallback ? { usedFallback: true } : {}),
+        })
+      })
+
+      void Promise.race([
+        world.preloadFirstEnvironment(this.renderer, this.camera),
+        new Promise<void>((r) => window.setTimeout(r, 12000)),
+      ]).finally(() => {
+        unsub()
+        if (this.isDisposed) return
+        const finalSnap = world.getAssetProgress()
+        if (!finalSnap.essentialReady) {
+          this.universePreloadStarted = false
+          this.assetStatus = 'loading'
+          this.emitLoadProgress({
+            progress: Math.min(99, finalSnap.entryPercent),
+            universePercent: finalSnap.universePercent,
+            stage: 'Essential assets unavailable',
+            phase: 'error',
+            ready: false,
+            error: 'Essential universe assets could not finish loading. Check your connection and retry.',
+            ...(usedFallback ? { usedFallback: true } : {}),
+          })
+          return
+        }
+        this.assetStatus = 'ready'
+        this.emitLoadProgress({
+          progress: 100,
+          universePercent: finalSnap.universePercent,
+          stage: 'Entering the Phoenix Universe',
+          phase: 'ready',
+          ready: true,
+          error: null,
+          ...(usedFallback ? { usedFallback: true } : {}),
+        })
+        this.emitDiagnostics()
+        this.scheduleDeferredEnhancements()
+      })
+      return
     }
     this.assetStatus = 'ready'
     this.emitLoadProgress({
@@ -1608,7 +1670,7 @@ export class PhoenixEngine {
 
     // Restore exact original Hero studio scene, lights, fog, sky, and camera
     this.ensureEnvIbl()
-    this.scene.fog = null
+    this.scene.fog = this.universeMode ? this.universeFog : null
     this.scene.background = null
     this.scene.environmentIntensity = 0.92
     if (this.hemiLight) {
@@ -2907,6 +2969,24 @@ export class PhoenixEngine {
             this.universeCalmMode || this.prefersReducedMotion,
             this.universeProgress
           )
+          // Atmospheric distance fog dissolves distant 3D architecture seamlessly into horizon
+          // and smoothly cushions fast-scrolling when an upcoming station is still preparing.
+          if (this.scene.fog !== this.universeFog) this.scene.fog = this.universeFog
+          const dawnBlend = Math.min(
+            1,
+            this.currentUniverseSample.envWeights.closing * 1.15 +
+              this.currentUniverseSample.envWeights.visit * 0.35
+          )
+          this.universeFog.color.lerpColors(
+            this.universeNightFogColor,
+            this.universeDawnFogColor,
+            dawnBlend
+          )
+          const waiting = this.universeWorld.getWaitingForUpcoming()
+          const targetNear = waiting ? 24 : 44
+          const targetFar = waiting ? 72 : 138
+          this.universeFog.near += (targetNear - this.universeFog.near) * 0.08
+          this.universeFog.far += (targetFar - this.universeFog.far) * 0.08
         } else if (this.realms && sample) {
           const realmLight = this.realms.update(
             t,

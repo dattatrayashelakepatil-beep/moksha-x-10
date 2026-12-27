@@ -73,7 +73,7 @@ export function MokshaIndexOverlay({
       aria-modal="true"
       aria-label="MOKSHA X Editorial Index"
       data-lenis-prevent
-      className="pointer-events-auto fixed inset-0 z-[135] bg-[#080604]/90 backdrop-blur-xl overflow-y-auto p-5 sm:p-10 lg:p-14"
+      className="pointer-events-auto fixed inset-0 z-[135] bg-[#080604]/90 backdrop-blur-xl overflow-y-auto pt-24 pb-8 px-5 sm:px-10 lg:px-14"
     >
       <div className="max-w-5xl mx-auto min-h-full flex flex-col justify-between gap-8">
         <div className="flex items-center justify-between gap-4 pb-5 border-b border-[#A98743]/25">
@@ -114,17 +114,26 @@ export function MokshaIndexOverlay({
                   onSelectStation(st.id, st.id !== 'home')
                 }}
                 aria-current={isCurrent ? 'location' : undefined}
-                className="group py-4 sm:py-5 px-2 flex items-center justify-between gap-4 text-left hover:bg-[#D95C18]/10 transition-colors cursor-pointer"
+                className={`group py-4 sm:py-5 px-3 flex items-center justify-between gap-4 text-left transition-colors cursor-pointer border-l-2 ${
+                  isCurrent
+                    ? 'border-[#FFC15A] bg-[#D95C18]/12'
+                    : 'border-transparent hover:border-[#A98743]/60 hover:bg-[#D95C18]/08'
+                }`}
               >
                 <div className="flex items-baseline gap-4 min-w-0">
-                  <span className="font-mono text-sm sm:text-base text-[#FFC15A] tabular-nums shrink-0">
+                  <span className="font-mono text-xs sm:text-sm text-[#FFC15A] tabular-nums shrink-0 w-7">
                     {num}
                   </span>
                   <div className="min-w-0">
-                    <p className="font-display text-xl sm:text-2xl text-[#FFF0D6] tracking-[0.08em] uppercase group-hover:text-[#FFC15A] transition-colors">
-                      {st.navLabel}
-                    </p>
-                    <p className="mt-0.5 font-body text-xs sm:text-sm text-[#D8C5A5]/75 truncate">
+                    <div className="flex items-baseline gap-2.5">
+                      <p className="font-display text-xl sm:text-2xl text-[#FFF0D6] tracking-[0.08em] uppercase group-hover:text-[#FFC15A] transition-colors">
+                        {st.navLabel}
+                      </p>
+                      <span className="font-mono text-[10px] tracking-[0.2em] text-[#A98743]/80">
+                        {st.roman}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 font-body text-xs sm:text-sm text-[#D8C5A5]/72 truncate">
                       {st.title} · {st.subtitle}
                     </p>
                   </div>

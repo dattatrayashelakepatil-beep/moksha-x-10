@@ -519,24 +519,24 @@ export const FlightUniverseStage = forwardRef<
                 variant="primary"
                 size="md"
                 onClick={() => {
-                  soundEngine.playUiCue('cta')
-                  onRegisterClick()
+                  soundEngine.playUiCue('chapter')
+                  onFlyToStation('about')
                 }}
                 className="uppercase tracking-[0.14em] px-6"
               >
-                Register Now
+                Begin Flight
+                <ArrowDown className="w-3.5 h-3.5 ml-1.5" aria-hidden="true" />
               </MokshaButton>
               <MokshaButton
                 variant="secondary"
                 size="md"
                 onClick={() => {
-                  soundEngine.playUiCue('chapter')
-                  onFlyToStation('about')
+                  soundEngine.playUiCue('cta')
+                  onRegisterClick()
                 }}
-                className="uppercase tracking-[0.12em] px-5"
+                className="uppercase tracking-[0.14em] px-5"
               >
-                Begin Flight
-                <ArrowDown className="w-3.5 h-3.5 ml-1.5 text-[#E8C98D]" aria-hidden="true" />
+                Register Now
               </MokshaButton>
               {flyBirdAvailable && onFlyBirdClick && (
                 <MokshaButton
@@ -546,7 +546,7 @@ export const FlightUniverseStage = forwardRef<
                     soundEngine.playUiCue('chapter')
                     onFlyBirdClick()
                   }}
-                  className="uppercase tracking-[0.12em] px-5"
+                  className="md:hidden uppercase tracking-[0.12em] px-5"
                 >
                   <Feather className="w-4 h-4 mr-1.5" aria-hidden="true" />
                   Fly the Moksha Bird
@@ -554,19 +554,34 @@ export const FlightUniverseStage = forwardRef<
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onFlyToStation('about')}
-              className={`mt-3.5 inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#D8C5A5]/78 hover:text-[#FFC15A] transition-opacity duration-500 py-1 ${
-                pureIntro ? 'opacity-0 pointer-events-none' : 'pointer-events-auto opacity-100'
-              }`}
-            >
-              <span>Scroll to fly through the world</span>
-              <ArrowDown
-                className={`w-3.5 h-3.5 text-[#FFC15A] ${calmMode ? '' : 'animate-bounce'}`}
-                aria-hidden="true"
-              />
-            </button>
+            {pureIntro ? (
+              <div
+                aria-live="polite"
+                className="mt-4 flex flex-col items-center gap-2 pointer-events-none"
+              >
+                <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-[#E8C98D]/80">
+                  Scroll to awaken the Phoenix
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`block w-px h-7 bg-gradient-to-b from-[#FFC15A] to-transparent ${
+                    calmMode ? 'opacity-75' : 'animate-pulse'
+                  }`}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onFlyToStation('about')}
+                className="mt-3.5 inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#D8C5A5]/78 hover:text-[#FFC15A] transition-opacity duration-500 py-1 pointer-events-auto cursor-pointer"
+              >
+                <span>Scroll to fly through the world</span>
+                <ArrowDown
+                  className={`w-3.5 h-3.5 text-[#FFC15A] ${calmMode ? '' : 'animate-bounce'}`}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
           </section>
         )}
 
@@ -1095,16 +1110,16 @@ export const FlightUniverseStage = forwardRef<
             pureIntro ? 'opacity-0 pointer-events-none' : 'pointer-events-auto opacity-100'
           }`}
         >
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="inline-flex items-center divide-x divide-[#A98743]/22 border border-[#A98743]/26 bg-[#080604]/80 backdrop-blur-md rounded-[4px]">
             {stationId !== 'home' && (
               <button
                 type="button"
                 onClick={() => onFlyToStation('home')}
                 aria-label="Return to Home Origin"
                 title="Return to Home"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-[5px] border border-[#A98743]/30 bg-[#080604]/75 backdrop-blur-md text-[#E8C98D] hover:text-[#FFF0D6] hover:border-[#FFC15A]/60 transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-9 h-9 text-[#E8C98D] hover:text-[#FFF0D6] hover:bg-[#A98743]/12 transition-colors cursor-pointer"
               >
-                <Home className="w-4 h-4" aria-hidden="true" />
+                <Home className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
 
@@ -1113,10 +1128,10 @@ export const FlightUniverseStage = forwardRef<
               onClick={onToggleCalmMode}
               aria-pressed={calmMode}
               title={calmMode ? 'Calm Camera enabled (minimal roll)' : 'Enable Calm Camera mode'}
-              className={`inline-flex items-center gap-1.5 px-2.5 min-h-[36px] rounded-[5px] border backdrop-blur-md font-mono text-[10px] uppercase tracking-[0.1em] transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
                 calmMode
-                  ? 'bg-[#A98743]/25 border-[#FFC15A]/70 text-[#FFF0D6]'
-                  : 'bg-[#080604]/75 border-[#A98743]/30 text-[#D8C5A5]/85 hover:text-[#FFF0D6]'
+                  ? 'bg-[#A98743]/20 text-[#FFF0D6]'
+                  : 'text-[#D8C5A5]/85 hover:text-[#FFF0D6] hover:bg-[#A98743]/10'
               }`}
             >
               {calmMode ? (
@@ -1133,18 +1148,18 @@ export const FlightUniverseStage = forwardRef<
                 onClick={() => setQualityOpen((o) => !o)}
                 aria-expanded={qualityOpen}
                 aria-label="Graphics quality settings"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-[5px] border border-[#A98743]/30 bg-[#080604]/75 backdrop-blur-md text-[#D8C5A5] hover:text-[#FFF0D6] transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-9 h-9 text-[#D8C5A5] hover:text-[#FFF0D6] hover:bg-[#A98743]/10 transition-colors cursor-pointer"
               >
-                <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
 
               {qualityOpen && (
                 <div
                   role="menu"
                   aria-label="Graphics quality tiers"
-                  className="absolute bottom-11 left-0 w-44 rounded-sm border border-[#A98743]/40 bg-[#0C0806]/95 p-2 shadow-2xl backdrop-blur-md space-y-1"
+                  className="absolute bottom-11 left-0 w-44 rounded-[4px] border border-[#A98743]/38 bg-[#0C0806]/95 p-1.5 shadow-2xl backdrop-blur-md space-y-0.5"
                 >
-                  <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#E8C98D]">
+                  <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8C98D]">
                     Visual Quality
                   </p>
                   {QUALITY_OPTIONS.map((opt) => (
@@ -1177,7 +1192,7 @@ export const FlightUniverseStage = forwardRef<
                 setIndexOverlayOpen(true)
               }}
               aria-label="Open MOKSHA X Index"
-              className="inline-flex items-center gap-1.5 px-2.5 min-h-[36px] rounded-[5px] border border-[#A98743]/30 bg-[#080604]/75 backdrop-blur-md font-mono text-[10px] uppercase tracking-[0.12em] text-[#E8C98D] hover:text-[#FFF0D6] hover:border-[#FFC15A]/60 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-[#E8C98D] hover:text-[#FFF0D6] hover:bg-[#A98743]/12 transition-colors cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5 text-[#FFC15A]" aria-hidden="true" />
               <span>Index</span>

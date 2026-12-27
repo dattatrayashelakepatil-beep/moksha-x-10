@@ -327,8 +327,8 @@ export function sampleFlightUniverse(
   _basis.makeBasis(_right, _trueUp, _tangent)
   _flightQuat.setFromRotationMatrix(_basis)
 
-  const maxBank = calmMode ? 0.14 : 0.42
-  const bankAngle = THREE.MathUtils.clamp(-turnCurvature * (calmMode ? 0.55 : 1.45), -maxBank, maxBank)
+  const maxBank = calmMode ? 0.14 : 0.44
+  const bankAngle = THREE.MathUtils.clamp(-turnCurvature * (calmMode ? 0.55 : 1.48), -maxBank, maxBank)
   _bankQuat.setFromAxisAngle(_tangent, bankAngle)
   _flightQuat.premultiply(_bankQuat).normalize()
 
@@ -353,8 +353,8 @@ export function sampleFlightUniverse(
   // into a spacious trailing vista once the Phoenix is formed and flying forward.
   const chaseWeight = smoothstep(0.068, 0.135, p) * (1.0 - smoothstep(0.955, 0.998, p) * 0.55)
   const stageCompositionWeight = bandWeight(p, 0.095, 0.145, 0.90, 0.955)
-  const trailDist = 7.45 + (isPortrait ? 0.95 * stageCompositionWeight : 0.0)
-  const camLateralOffset = -turnCurvature * (calmMode ? 0.25 : 0.65)
+  const trailDist = 7.65 + (isPortrait ? 0.95 * stageCompositionWeight : 0.0)
+  const camLateralOffset = -turnCurvature * (calmMode ? 0.22 : 0.54)
   const camHeightOffset = 0.78 - climbSlope * 0.45
 
   const heroCamX = _pPos.x + (refHero.cameraPos[0] - refHero.phoenixPos[0])

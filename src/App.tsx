@@ -260,8 +260,9 @@ export function App() {
   }, [])
 
   const handleDismissLoader = useCallback(() => {
+    if (!engineLoadState.ready && !loaderTestMode) return
     setLoaderDismissed(true)
-  }, [])
+  }, [engineLoadState.ready, loaderTestMode])
 
   useEffect(() => {
     if (loaderTestMode !== 'slow' && loaderTestMode !== 'fast') return undefined
@@ -318,7 +319,7 @@ export function App() {
           phase: 'error',
           ready: false,
           error:
-            'Unable to retrieve the Phoenix asset stream. Check connection or enter experience directly.',
+            'Unable to retrieve the Phoenix asset stream. Check your connection and retry.',
         }
       : null
 
@@ -331,6 +332,7 @@ export function App() {
       : activeSimulatedState
         ? activeSimulatedState.progress
         : Math.min(100, Math.round(effectiveEngineState.progress * 0.94 + (fontsReady ? 6 : 0))),
+    universePercent: effectiveEngineState.universePercent,
     stage:
       effectiveEngineState.ready && !fontsReady
         ? 'Preparing the experience'

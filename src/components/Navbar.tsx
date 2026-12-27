@@ -143,8 +143,10 @@ export function Navbar({
                   type="button"
                   onClick={() => handleNavItem(item)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`moksha-btn-nav text-xs uppercase tracking-[0.14em] ${
-                    isActive ? 'is-active' : ''
+                  className={`moksha-btn-nav relative text-xs uppercase tracking-[0.14em] py-1.5 ${
+                    isActive
+                      ? 'is-active text-[#FFF0D6] after:content-[""] after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:bg-[#FFC15A]'
+                      : ''
                   }`}
                 >
                   {item.label}

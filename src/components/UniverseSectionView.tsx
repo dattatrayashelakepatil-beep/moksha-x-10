@@ -321,7 +321,7 @@ export function UniverseSectionView({
                     })}
                   </div>
 
-                  <div className="lg:col-span-7 p-6 sm:p-8 border border-[#A98743]/30 bg-[#0E0906]/78 rounded-sm space-y-5">
+                  <div className="lg:col-span-7 py-6 sm:py-8 px-1 sm:px-4 border-y border-[#A98743]/30 bg-gradient-to-b from-[#0E0906]/55 to-transparent space-y-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-xs uppercase tracking-[0.16em] text-[#FFC15A]">
                         {activeEvent.category} · {activeEvent.statusLabel}
@@ -496,7 +496,7 @@ export function UniverseSectionView({
           {/* 3. ARTISTS — MUSEUM EXHIBITION SPOTLIGHT + ROSTER */}
           {stationId === 'artists' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-12 gap-5 items-center border border-[#A98743]/30 bg-[#0E0906]/82 p-5 rounded-sm">
+              <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-12 gap-6 items-center border-y border-[#A98743]/30 bg-gradient-to-b from-[#0E0906]/60 to-transparent py-6 px-1 sm:px-2">
                 <div className="sm:col-span-6 aspect-[4/5] relative rounded-sm overflow-hidden border border-[#A98743]/35 bg-[#100B08]">
                   {showPortrait && activeArtist.imageUrl ? (
                     <>
@@ -635,7 +635,13 @@ export function UniverseSectionView({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-                <div className="md:col-span-4 flex items-center justify-center py-6 border border-[#A98743]/25 bg-[#0C0806]/65 rounded-sm">
+                <div
+                  className="md:col-span-4 flex items-center justify-center py-8 border-y border-[#A98743]/35"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 50%, rgba(217, 92, 24, 0.16) 0%, rgba(12, 8, 6, 0) 70%)',
+                  }}
+                >
                   <span className="font-display text-7xl sm:text-8xl text-gold leading-none">
                     {activeEdition.roman}
                   </span>
@@ -686,7 +692,7 @@ export function UniverseSectionView({
                     key={photo.id}
                     type="button"
                     onClick={() => onOpenLightbox(idx, galleryCategory)}
-                    className="group text-left border-t border-[#A98743]/35 bg-[#0C0806]/65 p-4 hover:border-[#FFC15A] transition-colors flex flex-col justify-between gap-3 cursor-pointer"
+                    className="group text-left border-t border-[#A98743]/35 bg-gradient-to-b from-[#0C0806]/70 to-transparent p-4 hover:border-[#FFC15A] transition-colors flex flex-col justify-between gap-3 cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#E8C98D]">

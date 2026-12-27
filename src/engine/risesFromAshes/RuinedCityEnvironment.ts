@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import {
@@ -291,7 +292,8 @@ export class RuinedCityEnvironment {
     this.materials.push(concreteMat, brickMat, charredMat, windowVoidMat, steelMat, emberCoreMat)
 
     // Shared unit primitive geometries (minimizes draw calls & memory)
-    const unitBox = new THREE.BoxGeometry(1, 1, 1)
+    // Bevelled unit block: crumbled, weathered edges catch light instead of razor-sharp cubes
+    const unitBox = new RoundedBoxGeometry(1, 1, 1, 2, 0.035)
     const unitCyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 10)
     const domeGeo = new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 1.45, 0, Math.PI * 0.56)
     const archGeo = new THREE.TorusGeometry(1, 0.24, 8, 16, Math.PI)

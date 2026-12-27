@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { QualityTier, ViewportTier } from './types'
 import {
   getUniverseSplinePoint,
@@ -7,7 +8,11 @@ import {
   type UniverseEnvWeights,
   type UniverseStationId,
 } from './FlightUniverseTimeline'
-import { STATION_ORDER, UniverseAssetManager } from './UniverseAssetManager'
+import {
+  STATION_ORDER,
+  UniverseAssetManager,
+  type UniverseAssetProgress,
+} from './UniverseAssetManager'
 import { HISTORICAL_ARTISTS, type PortraitTreatment } from '../config/historicalArtistsData'
 import { GALLERY_PHOTOS } from '../config/galleryData'
 
@@ -86,26 +91,71 @@ const TERRAIN_FRAGMENT = /* glsl */ `
 
   void main() {
     vec2 tileUv = vWorldPos.xz * 0.055;
-    vec3 rock = vec3(0.030, 0.020, 0.014);
+    // Procedural strata micro-variation so ground has physical relief even without a texture
+    float rockStrata = 0.85 + 0.15 * sin(vWorldPos.x * 0.23 + cos(vWorldPos.z * 0.14) * 1.7)
+                        * cos(vWorldPos.z * 0.19 - sin(vWorldPos.x * 0.11) * 1.4);
+    vec3 rock = vec3(0.056, 0.040, 0.028) * rockStrata;
     if (uHasGroundTex > 0.5) {
       vec3 texCol = texture2D(uGroundTex, tileUv).rgb;
-      // Convert sRGB ground sample to linear-friendly dark volcanic basalt
+      // Calibrated volcanic obsidian/charcoal stone response so monuments read grounded
       vec3 linTex = pow(max(texCol, vec3(0.001)), vec3(2.2));
-      rock = linTex * vec3(0.28, 0.19, 0.13);
+      rock = linTex * vec3(0.75, 0.56, 0.42) + vec3(0.042, 0.031, 0.024) * rockStrata;
     }
 
-    // Subtle warm amber bounce near corridor centerline & dawn horizon lift
-    float centerGlow = exp(-abs(vWorldPos.x) * 0.032) * 0.028;
-    vec3 col = rock + vec3(0.20, 0.085, 0.024) * (centerGlow + uDawnBlend * 0.030);
+    // Ceremonial volcanic basalt promenade: subtle carved slab joints + gilded bronze border inlay
+    float onPromenade = 1.0 - smoothstep(10.0, 12.2, abs(vWorldPos.x));
+    float seamX = 1.0 - smoothstep(0.0, 0.09, abs(fract(vWorldPos.x * 0.28 + 0.5) - 0.5));
+    float seamZ = 1.0 - smoothstep(0.0, 0.09, abs(fract(vWorldPos.z * 0.20 + 0.5) - 0.5));
+    float slabMortar = max(seamX, seamZ) * onPromenade;
+    rock *= (1.0 - slabMortar * 0.34);
 
-    // Distance fog dissolves floor smoothly into obsidian horizon mist matching mountain silhouettes
-    float fog = smoothstep(24.0, 96.0, vViewDist);
-    vec3 horizonFog = mix(vec3(0.022, 0.014, 0.010), vec3(0.078, 0.044, 0.020), uDawnBlend);
+    float inlayMask = (1.0 - smoothstep(0.03, 0.14, abs(abs(vWorldPos.x) - 8.5))) *
+                      (1.0 - smoothstep(12.0, 75.0, vViewDist));
+    float uplightPool = (0.5 + 0.5 * cos(vWorldPos.z * 0.085)) * exp(-abs(vWorldPos.x - 0.0) * 0.068) * 0.055;
+    float centerGlow = exp(-abs(vWorldPos.x) * 0.050) * 0.082;
+    float edgeSheen = smoothstep(4.0, 18.0, abs(vWorldPos.x)) * (1.0 - smoothstep(18.0, 42.0, abs(vWorldPos.x))) * 0.028;
+    vec3 col = rock
+             + vec3(0.42, 0.20, 0.072) * (centerGlow + edgeSheen + uplightPool + uDawnBlend * 0.048)
+             + vec3(0.68, 0.46, 0.18) * (inlayMask * 0.28);
+
+    // Distance fog dissolves floor smoothly into obsidian-amber horizon mist matching 2D mountain rings
+    float fog = smoothstep(28.0, 102.0, vViewDist);
+    vec3 horizonFog = mix(vec3(0.055, 0.032, 0.018), vec3(0.14, 0.075, 0.032), uDawnBlend);
     col = mix(col, horizonFog, fog);
 
-    float alpha = 1.0 - smoothstep(90.0, 145.0, vViewDist);
+    float alpha = 1.0 - smoothstep(92.0, 148.0, vViewDist);
     if (alpha < 0.01) discard;
     gl_FragColor = vec4(col, alpha);
+  }
+`
+
+const PASSAGE_VEIL_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const PASSAGE_VEIL_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform float uTime;
+
+  varying vec2 vUv;
+
+  void main() {
+    // Elliptical radial vignette fades all 4 plane edges to zero — zero visible sky rectangles
+    vec2 p = (vUv - 0.5) * vec2(1.0, 1.15);
+    float radial = smoothstep(0.50, 0.08, length(p));
+    float vertical = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+    float drift = 0.78 + 0.22 * sin(vUv.x * 9.0 + uTime * 0.24) * cos(vUv.y * 6.0 - uTime * 0.18);
+    float alpha = radial * vertical * drift * uOpacity;
+    if (alpha < 0.004) discard;
+    // Warm amber inner core fading into deep obsidian mist at outer rim
+    vec3 coreTint = mix(uColor, uColor * vec3(1.55, 1.25, 0.92), radial * 0.45);
+    gl_FragColor = vec4(coreTint, alpha);
   }
 `
 
@@ -145,35 +195,51 @@ function createArchitecturalBannerTexture(params: {
   canvas.height = h
   const ctx = canvas.getContext('2d')
   if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, w, h)
-    grad.addColorStop(0, '#100A07')
-    grad.addColorStop(0.5, '#1B110A')
-    grad.addColorStop(1, '#090604')
+    // Matte obsidian backdrop with subtle museum spotlight bloom behind headline
+    const grad = ctx.createLinearGradient(0, 0, 0, h)
+    grad.addColorStop(0, '#0D0906')
+    grad.addColorStop(0.5, '#170F09')
+    grad.addColorStop(1, '#080503')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, w, h)
 
-    const pad = Math.round(Math.min(w, h) * 0.055)
-    ctx.strokeStyle = 'rgba(232, 201, 141, 0.85)'
-    ctx.lineWidth = Math.max(4, Math.round(Math.min(w, h) * 0.018))
+    const spot = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.08, w * 0.5, h * 0.5, w * 0.48)
+    spot.addColorStop(0, 'rgba(217, 130, 48, 0.16)')
+    spot.addColorStop(1, 'rgba(8, 5, 3, 0.0)')
+    ctx.fillStyle = spot
+    ctx.fillRect(0, 0, w, h)
+
+    // Delicate architectural double hairline border (replaces chunky box brackets)
+    const pad = Math.round(Math.min(w, h) * 0.05)
+    const innerPad = pad + Math.round(Math.min(w, h) * 0.026)
+    ctx.strokeStyle = 'rgba(232, 201, 141, 0.65)'
+    ctx.lineWidth = Math.max(2, Math.round(Math.min(w, h) * 0.008))
     ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2)
 
-    const corner = Math.round(Math.min(w, h) * 0.095)
-    ctx.strokeStyle = params.accent ?? '#FFC15A'
-    ctx.lineWidth = Math.max(5, Math.round(Math.min(w, h) * 0.022))
+    ctx.strokeStyle = 'rgba(169, 135, 67, 0.28)'
+    ctx.lineWidth = Math.max(1, Math.round(Math.min(w, h) * 0.004))
+    ctx.strokeRect(innerPad, innerPad, w - innerPad * 2, h - innerPad * 2)
+
+    // Refined golden diamond ornament separating kicker & title
+    const ornY = Math.round(isPortrait ? h * 0.30 : h * 0.34)
+    const ornW = Math.round(w * 0.06)
+    const dSize = Math.max(4, Math.round(Math.min(w, h) * 0.015))
+    ctx.strokeStyle = 'rgba(255, 193, 90, 0.52)'
+    ctx.lineWidth = 2
     ctx.beginPath()
-    ctx.moveTo(pad, pad + corner)
-    ctx.lineTo(pad, pad)
-    ctx.lineTo(pad + corner, pad)
-    ctx.moveTo(w - pad - corner, pad)
-    ctx.lineTo(w - pad, pad)
-    ctx.lineTo(w - pad, pad + corner)
-    ctx.moveTo(pad, h - pad - corner)
-    ctx.lineTo(pad, h - pad)
-    ctx.lineTo(pad + corner, h - pad)
-    ctx.moveTo(w - pad - corner, h - pad)
-    ctx.lineTo(w - pad, h - pad)
-    ctx.lineTo(w - pad, h - pad - corner)
+    ctx.moveTo(w * 0.5 - ornW, ornY)
+    ctx.lineTo(w * 0.5 - dSize * 2, ornY)
+    ctx.moveTo(w * 0.5 + dSize * 2, ornY)
+    ctx.lineTo(w * 0.5 + ornW, ornY)
     ctx.stroke()
+    ctx.fillStyle = params.accent ?? '#FFC15A'
+    ctx.beginPath()
+    ctx.moveTo(w * 0.5, ornY - dSize)
+    ctx.lineTo(w * 0.5 + dSize, ornY)
+    ctx.lineTo(w * 0.5, ornY + dSize)
+    ctx.lineTo(w * 0.5 - dSize, ornY)
+    ctx.closePath()
+    ctx.fill()
 
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -413,6 +479,7 @@ function createExhibitPlaqueTexture(params: {
   monogram: string
   portrait?: HTMLImageElement | null
   treatment?: PortraitTreatment
+  galleryCategory?: string
   width?: number
   height?: number
 }): THREE.CanvasTexture {
@@ -472,6 +539,127 @@ function createExhibitPlaqueTexture(params: {
       vig.addColorStop(1, 'rgba(16, 11, 8, 0.98)')
       ctx.fillStyle = vig
       ctx.fillRect(0, 0, w, targetH + 4)
+    } else if (params.galleryCategory) {
+      // Refined architectural light-study exhibition plate unique per Gallery category
+      const artH = Math.round(h * 0.68)
+      const bg = ctx.createLinearGradient(0, 0, w, artH)
+      bg.addColorStop(0, '#140D09')
+      bg.addColorStop(0.55, '#1D120B')
+      bg.addColorStop(1, '#0C0805')
+      ctx.fillStyle = bg
+      ctx.fillRect(0, 0, w, artH)
+
+      const cx = w * 0.5
+      const cy = artH * 0.48
+      const cat = params.galleryCategory.toLowerCase()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(24, 24, w - 48, artH - 34)
+      ctx.clip()
+
+      if (cat.includes('performance') || cat.includes('stage')) {
+        // Dramatic volumetric golden stage light beams
+        const beamPositions = [0.22, 0.5, 0.78]
+        for (let b = 0; b < beamPositions.length; b++) {
+          const bx = w * beamPositions[b]
+          const grad = ctx.createLinearGradient(bx, 0, cx + (b - 1) * 40, artH)
+          grad.addColorStop(0, b === 1 ? 'rgba(255, 198, 102, 0.58)' : 'rgba(217, 120, 42, 0.34)')
+          grad.addColorStop(0.65, 'rgba(180, 95, 32, 0.14)')
+          grad.addColorStop(1, 'rgba(16, 11, 8, 0.0)')
+          ctx.fillStyle = grad
+          ctx.beginPath()
+          ctx.moveTo(bx - 18, 0)
+          ctx.lineTo(bx + 18, 0)
+          ctx.lineTo(bx + (b - 1) * -65 + 110, artH)
+          ctx.lineTo(bx + (b - 1) * -65 - 110, artH)
+          ctx.closePath()
+          ctx.fill()
+        }
+        // Horizontal truss silhouette & ember ring
+        ctx.strokeStyle = 'rgba(232, 201, 141, 0.35)'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(40, artH * 0.22)
+        ctx.lineTo(w - 40, artH * 0.22)
+        ctx.stroke()
+        ctx.strokeStyle = 'rgba(255, 193, 90, 0.7)'
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.arc(cx, artH * 0.62, w * 0.22, Math.PI, 0)
+        ctx.stroke()
+      } else if (cat.includes('crowd')) {
+        // Concentric open-air amphitheater tiers illuminated from center stage
+        const glow = ctx.createRadialGradient(cx, artH * 0.26, 8, cx, artH * 0.42, w * 0.6)
+        glow.addColorStop(0, 'rgba(255, 193, 90, 0.46)')
+        glow.addColorStop(1, 'rgba(16, 11, 8, 0.0)')
+        ctx.fillStyle = glow
+        ctx.fillRect(0, 0, w, artH)
+        for (let r = 1; r <= 7; r++) {
+          ctx.strokeStyle = `rgba(232, 185, 110, ${0.52 - r * 0.055})`
+          ctx.lineWidth = r % 2 === 0 ? 1.5 : 2.5
+          ctx.beginPath()
+          ctx.ellipse(cx, artH * 0.24, r * w * 0.095, r * artH * 0.095, 0, 0.08 * Math.PI, 0.92 * Math.PI)
+          ctx.stroke()
+        }
+      } else if (cat.includes('competition') || cat.includes('cultural')) {
+        // Kinetic golden silk ribbons sweeping across obsidian space
+        for (let i = 0; i < 6; i++) {
+          const offset = (i - 2.5) * 32
+          ctx.strokeStyle = `rgba(255, ${165 + i * 12}, 82, ${0.28 + (i % 3) * 0.16})`
+          ctx.lineWidth = 2 + (i % 2) * 1.5
+          ctx.beginPath()
+          ctx.moveTo(20, cy + offset + 75)
+          ctx.bezierCurveTo(w * 0.34, cy - 110 + offset, w * 0.66, cy + 120 - offset, w - 20, cy - 55 + offset)
+          ctx.stroke()
+        }
+        ctx.fillStyle = 'rgba(255, 193, 90, 0.55)'
+        ctx.beginPath()
+        ctx.arc(cx, cy, 7, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        // Architectural blueprint grid & warm ember aperture (Behind the scenes)
+        ctx.strokeStyle = 'rgba(169, 135, 67, 0.18)'
+        ctx.lineWidth = 1
+        for (let gx = 48; gx < w - 32; gx += 42) {
+          ctx.beginPath()
+          ctx.moveTo(gx, 24)
+          ctx.lineTo(gx, artH - 12)
+          ctx.stroke()
+        }
+        for (let gy = 48; gy < artH - 12; gy += 42) {
+          ctx.beginPath()
+          ctx.moveTo(24, gy)
+          ctx.lineTo(w - 24, gy)
+          ctx.stroke()
+        }
+        const aperture = ctx.createRadialGradient(cx, cy, 12, cx, cy, w * 0.32)
+        aperture.addColorStop(0, 'rgba(255, 190, 92, 0.55)')
+        aperture.addColorStop(0.55, 'rgba(198, 92, 28, 0.22)')
+        aperture.addColorStop(1, 'rgba(16, 11, 8, 0.0)')
+        ctx.fillStyle = aperture
+        ctx.beginPath()
+        ctx.arc(cx, cy, w * 0.32, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(232, 201, 141, 0.65)'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(cx, cy, w * 0.2, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      ctx.restore()
+
+      const vig = ctx.createLinearGradient(0, artH * 0.62, 0, artH)
+      vig.addColorStop(0, 'rgba(16, 11, 8, 0.0)')
+      vig.addColorStop(1, 'rgba(16, 11, 8, 0.98)')
+      ctx.fillStyle = vig
+      ctx.fillRect(0, 0, w, artH + 4)
+
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = 'rgba(232, 201, 141, 0.45)'
+      ctx.font = '500 18px "IBM Plex Mono", monospace'
+      ctx.fillText('ARCHIVAL STUDY PLATE', w * 0.5, artH - 26)
     } else {
       const rad = ctx.createRadialGradient(w * 0.5, h * 0.34, 18, w * 0.5, h * 0.34, 210)
       rad.addColorStop(0, 'rgba(217, 92, 24, 0.32)')
@@ -548,7 +736,7 @@ export class FlightUniverseWorld {
   private readonly terrainMat: THREE.ShaderMaterial
   private readonly skylineMats: THREE.MeshBasicMaterial[] = []
   private readonly mistMats: THREE.MeshBasicMaterial[] = []
-  private readonly passageVeilMats: THREE.MeshBasicMaterial[] = []
+  private readonly passageVeilMats: THREE.ShaderMaterial[] = []
 
   private readonly splineDustMat: THREE.ShaderMaterial
   private readonly splineDustGeo: THREE.BufferGeometry
@@ -584,6 +772,9 @@ export class FlightUniverseWorld {
   private readonly disposables: Array<{ dispose: () => void }> = []
   private readonly createdMaterials: THREE.Material[] = []
   private readonly styledMaterialCache = new Map<string, THREE.Material>()
+  private sharedObsidianMat: THREE.MeshStandardMaterial | null = null
+  private sharedBronzeMat: THREE.MeshStandardMaterial | null = null
+  private sharedFinialGeo: THREE.LatheGeometry | null = null
   private readonly passageSegments: Array<{ group: THREE.Group; p: number }> = []
   private readonly createdTextures: THREE.Texture[] = []
   private readonly interactiveBanners: THREE.Object3D[] = []
@@ -598,6 +789,12 @@ export class FlightUniverseWorld {
   private disposed = false
   private qualityScale = 1.0
   private readonly isCompact: boolean
+  private lastProgress = 0
+  private scrollDirection: 'forward' | 'reverse' = 'forward'
+  private waitingForUpcoming = false
+  private currentStationId: UniverseStationId = 'home'
+  private nextStationId: UniverseStationId | null = 'about'
+  private readonly lateLoadEvents: Array<{ station: UniverseStationId; progress: number; focus: number }> = []
 
   // Scratch vectors (zero per-frame allocations)
   private readonly _pt = new THREE.Vector3()
@@ -864,7 +1061,7 @@ export class FlightUniverseWorld {
    * verified ready before the Phoenix emerges.
    */
   private buildTransitionPassages(): void {
-    const veilGeo = new THREE.PlaneGeometry(24.0, 16.0)
+    const veilGeo = new THREE.PlaneGeometry(28.0, 18.0)
     this.disposables.push(veilGeo)
 
     const passageSpecs: Array<{
@@ -874,20 +1071,25 @@ export class FlightUniverseWorld {
       baseVeil: number
       veilColor: string
     }> = [
-      { startP: 0.062, endP: 0.128, count: 9, baseVeil: 0.42, veilColor: '#1e1008' },
-      { startP: 0.215, endP: 0.295, count: 11, baseVeil: 0.42, veilColor: '#241309' },
-      { startP: 0.395, endP: 0.475, count: 9, baseVeil: 0.44, veilColor: '#26140b' },
-      { startP: 0.555, endP: 0.635, count: 10, baseVeil: 0.52, veilColor: '#221007' },
-      { startP: 0.705, endP: 0.775, count: 9, baseVeil: 0.42, veilColor: '#24140c' },
-      { startP: 0.845, endP: 0.895, count: 7, baseVeil: 0.40, veilColor: '#28160c' },
-      { startP: 0.935, endP: 0.975, count: 6, baseVeil: 0.34, veilColor: '#3a1f0e' },
+      { startP: 0.116, endP: 0.148, count: 5, baseVeil: 0.34, veilColor: '#24140a' },
+      { startP: 0.232, endP: 0.288, count: 7, baseVeil: 0.36, veilColor: '#2a160b' },
+      { startP: 0.405, endP: 0.462, count: 5, baseVeil: 0.32, veilColor: '#2c170c' },
+      { startP: 0.565, endP: 0.618, count: 7, baseVeil: 0.42, veilColor: '#241209' },
+      { startP: 0.718, endP: 0.768, count: 5, baseVeil: 0.34, veilColor: '#28160c' },
+      { startP: 0.855, endP: 0.888, count: 5, baseVeil: 0.32, veilColor: '#2c180d' },
+      { startP: 0.948, endP: 0.975, count: 4, baseVeil: 0.30, veilColor: '#442411' },
     ]
 
     for (const spec of passageSpecs) {
-      const passageVeilMat = new THREE.MeshBasicMaterial({
-        color: spec.veilColor,
+      const passageVeilMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(spec.veilColor) },
+          uOpacity: { value: spec.baseVeil },
+          uTime: { value: 0 },
+        },
+        vertexShader: PASSAGE_VEIL_VERTEX,
+        fragmentShader: PASSAGE_VEIL_FRAGMENT,
         transparent: true,
-        opacity: spec.baseVeil,
         depthWrite: false,
         side: THREE.DoubleSide,
       })
@@ -909,14 +1111,95 @@ export class FlightUniverseWorld {
   }
 
   private async populatePassages(priority = 1): Promise<void> {
-    const [archTemplate, cliffTemplate, boulderTemplate] = await Promise.all([
-      this.loadGltfCached('/assets/universe/blender/moksha_passage_arch.glb', priority),
+    const [cliffTemplate, boulderTemplate, lanternTemplate] = await Promise.all([
       this.loadGltfCached('/assets/universe/sourced/ph_cliff_rock.glb', priority),
       this.loadGltfCached('/assets/universe/sourced/ph_boulder.glb', priority),
+      this.loadGltfCached('/assets/universe/sourced/ph_wooden_lantern.glb', priority),
     ])
     if (this.disposed) return
 
-    type PassageStyle = 'canyon' | 'tunnel' | 'colonnade' | 'ember-tunnel' | 'cloud-gate' | 'sanctuary' | 'mist'
+    // Shared sculptural obsidian & brushed-bronze materials for distinct passage silhouettes
+    const obsidianMat = new THREE.MeshStandardMaterial({
+      color: '#1b130e',
+      roughness: 0.64,
+      metalness: 0.28,
+      envMapIntensity: 0.34,
+    })
+    const bronzeMat = new THREE.MeshStandardMaterial({
+      color: '#9e763a',
+      roughness: 0.36,
+      metalness: 0.78,
+      envMapIntensity: 0.55,
+    })
+    this.createdMaterials.push(obsidianMat, bronzeMat)
+
+    // 1. Catenary / parabolic rib arch geometry (±7.4m wide × 11.4m tall)
+    const catPts: THREE.Vector3[] = []
+    for (let s = 0; s <= 18; s++) {
+      const t = (s / 18) * 2 - 1 // -1..1
+      catPts.push(new THREE.Vector3(t * 7.4, -5.8 + (1 - t * t) * 11.4, 0))
+    }
+    const catCurve = new THREE.CatmullRomCurve3(catPts)
+    const catRibGeo = new THREE.TubeGeometry(catCurve, 28, 0.42, 8, false)
+    const catTrimGeo = new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3(catPts.map((pt) => new THREE.Vector3(pt.x * 0.94, pt.y - 0.18, 0.28))),
+      28,
+      0.11,
+      6,
+      false
+    )
+
+    // 2. Monumental circular temple ring arch geometry
+    const templeRingGeo = new THREE.TorusGeometry(7.8, 0.46, 10, 40, Math.PI)
+    const templeGoldGeo = new THREE.TorusGeometry(7.25, 0.13, 8, 36, Math.PI)
+    const plinthGeo = new THREE.CylinderGeometry(0.68, 0.95, 5.2, 8)
+
+    // 3. Asymmetric cantilevered crescent rib geometry
+    const cresCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-8.4, -5.8, 0),
+      new THREE.Vector3(-6.8, 1.2, 0.25),
+      new THREE.Vector3(-1.8, 6.2, 0.4),
+      new THREE.Vector3(4.8, 5.4, 0.15),
+      new THREE.Vector3(7.6, 2.6, 0),
+    ])
+    const cresRibGeo = new THREE.TubeGeometry(cresCurve, 28, 0.36, 8, false)
+    const cresGoldGeo = new THREE.TubeGeometry(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-7.9, -5.8, 0.22),
+        new THREE.Vector3(-6.3, 1.0, 0.48),
+        new THREE.Vector3(-1.6, 5.7, 0.62),
+        new THREE.Vector3(4.5, 4.9, 0.35),
+      ]),
+      24,
+      0.09,
+      6,
+      false
+    )
+
+    // 4. Tapered sculptural torch obelisk
+    const obeliskGeo = new THREE.CylinderGeometry(0.32, 0.88, 9.6, 6)
+    const obeliskCapGeo = new THREE.OctahedronGeometry(0.46, 0)
+
+    this.disposables.push(
+      catRibGeo,
+      catTrimGeo,
+      templeRingGeo,
+      templeGoldGeo,
+      plinthGeo,
+      cresRibGeo,
+      cresGoldGeo,
+      obeliskGeo,
+      obeliskCapGeo
+    )
+
+    type PassageStyle =
+      | 'canyon'
+      | 'catenary-tunnel'
+      | 'obelisk-avenue'
+      | 'temple-rings'
+      | 'crescent-gallery'
+      | 'sanctuary-valley'
+      | 'dawn-mist'
     const passageSpecs: Array<{
       style: PassageStyle
       startP: number
@@ -924,13 +1207,13 @@ export class FlightUniverseWorld {
       count: number
       radius: number
     }> = [
-      { style: 'canyon', startP: 0.062, endP: 0.128, count: 9, radius: 7.4 },
-      { style: 'tunnel', startP: 0.215, endP: 0.295, count: 9, radius: 6.4 },
-      { style: 'colonnade', startP: 0.395, endP: 0.475, count: 7, radius: 6.8 },
-      { style: 'ember-tunnel', startP: 0.555, endP: 0.635, count: 9, radius: 6.5 },
-      { style: 'cloud-gate', startP: 0.705, endP: 0.775, count: 7, radius: 6.8 },
-      { style: 'sanctuary', startP: 0.845, endP: 0.895, count: 6, radius: 6.5 },
-      { style: 'mist', startP: 0.935, endP: 0.975, count: 5, radius: 8.2 },
+      { style: 'canyon', startP: 0.116, endP: 0.148, count: 5, radius: 8.6 },
+      { style: 'catenary-tunnel', startP: 0.232, endP: 0.288, count: 7, radius: 7.4 },
+      { style: 'obelisk-avenue', startP: 0.405, endP: 0.462, count: 5, radius: 9.2 },
+      { style: 'temple-rings', startP: 0.565, endP: 0.618, count: 6, radius: 7.8 },
+      { style: 'crescent-gallery', startP: 0.718, endP: 0.768, count: 5, radius: 8.0 },
+      { style: 'sanctuary-valley', startP: 0.855, endP: 0.888, count: 4, radius: 9.0 },
+      { style: 'dawn-mist', startP: 0.948, endP: 0.975, count: 3, radius: 10.5 },
     ]
 
     for (const spec of passageSpecs) {
@@ -943,35 +1226,92 @@ export class FlightUniverseWorld {
         seg.position.copy(pos)
         seg.quaternion.copy(quat)
 
-        if (spec.style === 'canyon' || spec.style === 'mist') {
+        if (spec.style === 'canyon') {
           for (const side of [-1, 1]) {
             const rockSrc = i % 2 === 0 ? cliffTemplate : boulderTemplate
             if (rockSrc) {
               const rock = rockSrc.clone()
-              this.styleSourcedGroup(rock, '#302018', 0.16)
-              const radialOffset =
-                spec.style === 'canyon' && side === 1 && p < 0.12
-                  ? spec.radius + 3.4
-                  : spec.radius + (i % 2) * 1.4
-              rock.position.set(side * radialOffset, -6.4, 0)
-              rock.scale.setScalar(i % 2 === 0 ? 1.15 : 1.7)
-              rock.rotation.y = side * 0.65 + i * 0.35
+              this.styleSourcedGroup(rock, '#38261c', 0.2)
+              rock.position.set(side * (spec.radius + (i % 2) * 1.4), -6.2, 0)
+              rock.scale.setScalar(i % 2 === 0 ? 1.1 : 1.55)
+              rock.rotation.y = side * 0.6 + i * 0.35
               seg.add(rock)
             }
           }
-          if (spec.style === 'canyon' && i % 2 === 1 && archTemplate) {
-            const arch = archTemplate.clone()
-            this.styleSourcedGroup(arch, '#b89f86', 0.26)
-            arch.position.set(0, -1.2, 0)
-            arch.scale.setScalar(1.02)
-            seg.add(arch)
+          if (i === 1 || i === 3) {
+            const rib = new THREE.Mesh(catRibGeo, obsidianMat)
+            const trim = new THREE.Mesh(catTrimGeo, bronzeMat)
+            seg.add(rib, trim)
           }
-        } else if (archTemplate) {
-          const arch = archTemplate.clone()
-          this.styleSourcedGroup(arch, '#b89f86', 0.28)
-          arch.position.set(0, -1.2, 0)
-          arch.scale.set(spec.radius / 6.5, 1.0, 1.0)
-          seg.add(arch)
+        } else if (spec.style === 'catenary-tunnel') {
+          const rib = new THREE.Mesh(catRibGeo, obsidianMat)
+          const trim = new THREE.Mesh(catTrimGeo, bronzeMat)
+          const s = 0.94 + Math.sin(u * Math.PI) * 0.14
+          rib.scale.set(s, s, 1.0)
+          trim.scale.set(s, s, 1.0)
+          seg.add(rib, trim)
+        } else if (spec.style === 'obelisk-avenue') {
+          for (const side of [-1, 1]) {
+            const ob = new THREE.Mesh(obeliskGeo, obsidianMat)
+            ob.position.set(side * spec.radius, -1.0, 0)
+            seg.add(ob)
+            const cap = new THREE.Mesh(obeliskCapGeo, bronzeMat)
+            cap.position.set(side * spec.radius, 4.2, 0)
+            seg.add(cap)
+            if (cliffTemplate && i % 2 === 0) {
+              const rock = cliffTemplate.clone()
+              this.styleSourcedGroup(rock, '#34231a', 0.18)
+              rock.position.set(side * (spec.radius + 5.2), -6.4, 0)
+              rock.scale.setScalar(1.05)
+              seg.add(rock)
+            }
+          }
+        } else if (spec.style === 'temple-rings') {
+          const ring = new THREE.Mesh(templeRingGeo, obsidianMat)
+          ring.position.y = -0.8
+          const gold = new THREE.Mesh(templeGoldGeo, bronzeMat)
+          gold.position.set(0, -0.8, 0.24)
+          seg.add(ring, gold)
+          for (const side of [-1, 1]) {
+            const pl = new THREE.Mesh(plinthGeo, obsidianMat)
+            pl.position.set(side * 7.8, -3.4, 0)
+            seg.add(pl)
+          }
+        } else if (spec.style === 'crescent-gallery') {
+          const rib = new THREE.Mesh(cresRibGeo, obsidianMat)
+          const gold = new THREE.Mesh(cresGoldGeo, bronzeMat)
+          if (i % 2 === 1) {
+            rib.scale.x = -1
+            gold.scale.x = -1
+          }
+          seg.add(rib, gold)
+        } else if (spec.style === 'sanctuary-valley') {
+          for (const side of [-1, 1]) {
+            if (cliffTemplate && i % 2 === 0) {
+              const rock = cliffTemplate.clone()
+              this.styleSourcedGroup(rock, '#34241b', 0.18)
+              rock.position.set(side * (spec.radius + 3.2), -6.2, 0)
+              rock.scale.setScalar(1.1)
+              seg.add(rock)
+            }
+            if (lanternTemplate) {
+              const ln = lanternTemplate.clone()
+              this.styleSourcedGroup(ln, '#8e6d50', 0.34)
+              ln.position.set(side * 8.2, -5.8, 0)
+              ln.scale.setScalar(1.05)
+              seg.add(ln)
+            }
+          }
+        } else if (spec.style === 'dawn-mist') {
+          for (const side of [-1, 1]) {
+            if (boulderTemplate) {
+              const b = boulderTemplate.clone()
+              this.styleSourcedGroup(b, '#3e291c', 0.22)
+              b.position.set(side * (spec.radius + 2.2), -6.0, 0)
+              b.scale.setScalar(1.45)
+              seg.add(b)
+            }
+          }
         }
 
         this.passageGroup.add(seg)
@@ -1091,9 +1431,11 @@ export class FlightUniverseWorld {
     tex.needsUpdate = true
     const mat = photographic
       ? new THREE.MeshBasicMaterial({
+          // Photographs bypass ACES + exposure swell so skin tones stay true and
+          // faces never clip; tint stays < 1.0 so bloom threshold isn't crossed.
           map: tex,
-          color: new THREE.Color('#dad0c2'),
-          toneMapped: true,
+          color: new THREE.Color('#d6cfc6'),
+          toneMapped: false,
         })
       : new THREE.MeshStandardMaterial({
           map: tex,
@@ -1196,20 +1538,55 @@ export class FlightUniverseWorld {
     return this.stationFocusFrames[stationId] ?? null
   }
 
-  private async prewarmStation(group: THREE.Group): Promise<void> {
+  public getWaitingForUpcoming(): boolean {
+    return this.waitingForUpcoming
+  }
+
+  public getAssetDiagnostics() {
+    const stations = {} as Record<UniverseStationId, { required: number; loaded: number; failed: number; ready: boolean; built: boolean }>
+    for (const id of STATION_ORDER) {
+      const s = this.assetManager.getStationStatus(id)
+      stations[id] = { ...s, built: this.stationReady[id] }
+    }
+    return {
+      currentStation: this.currentStationId,
+      nextStation: this.nextStationId,
+      waitingForUpcoming: this.waitingForUpcoming,
+      direction: this.scrollDirection,
+      stations,
+      lateLoadEvents: this.lateLoadEvents.slice(),
+    }
+  }
+
+  private async prewarmDetachedGroup(group: THREE.Group): Promise<void> {
+    if (this.disposed) return
+    // Pre-upload all textures in the detached staging group before attaching to the live scene
+    if (this.rendererRef) {
+      group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh
+          const mats = Array.isArray(m.material) ? m.material : [m.material]
+          for (const mat of mats) {
+            if (!mat) continue
+            const std = mat as THREE.MeshStandardMaterial
+            for (const tex of [std.map, std.emissiveMap, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap]) {
+              if (tex) this.assetManager.preinitTexture(this.rendererRef, tex)
+            }
+          }
+        }
+      })
+    }
     const rendererAny = this.rendererRef as (THREE.WebGLRenderer & {
       compileAsync?: (scene: THREE.Object3D, cam: THREE.Camera) => Promise<void>
     }) | null
     if (!rendererAny || typeof rendererAny.compileAsync !== 'function' || !this.cameraRef || this.disposed) {
       return
     }
-    const prevVis = group.visible
-    group.visible = true
+    // Compile shaders while the staging group is completely detached (zero live visibility flash!)
     await Promise.race([
       rendererAny.compileAsync(group, this.cameraRef).catch(() => {}),
-      new Promise<void>((r) => window.setTimeout(r, 350)),
+      new Promise<void>((r) => window.setTimeout(r, 380)),
     ])
-    if (!this.disposed) group.visible = prevVis
   }
 
   private createBasaltPedestal(
@@ -1224,7 +1601,10 @@ export class FlightUniverseWorld {
       ped.scale.set(width / 2.6, height / 1.9, depth / 2.6)
       return ped
     }
-    const geo = new THREE.BoxGeometry(width, height, depth)
+    // Tapered octagonal plinth instead of a raw box: softer silhouette, catches rim light.
+    const geo = new THREE.CylinderGeometry(0.42, 0.5, height, 8, 1)
+    geo.rotateY(Math.PI / 8)
+    geo.scale(width, 1, depth)
     const mat = new THREE.MeshStandardMaterial({
       color: '#140d09',
       roughness: 0.72,
@@ -1257,9 +1637,24 @@ export class FlightUniverseWorld {
     return { pos, quat }
   }
 
+  public getAssetProgress(): UniverseAssetProgress {
+    return this.assetManager.getProgress()
+  }
+
+  public subscribeAssetProgress(
+    listener: (progress: UniverseAssetProgress) => void
+  ): () => void {
+    return this.assetManager.subscribeProgress(listener)
+  }
+
+  public recordExternalAsset(url: string, ok: boolean): void {
+    this.assetManager.recordExternalAsset(url, ok)
+  }
+
   /**
-   * Preloads and decodes the 2D backdrop + Home (first) environment before entry,
-   * ensuring zero pop-in on boot, then triggers progressive background preloading.
+   * Preloads and decodes >= 25% of total universe asset bytes before entry
+   * (Phoenix + core 2D backdrop + Home origin + immediate Gateway models),
+   * ensuring zero pop-in on boot, then loads the remaining ~75% asynchronously.
    */
   public async preloadFirstEnvironment(
     renderer?: THREE.WebGLRenderer | null,
@@ -1302,35 +1697,42 @@ export class FlightUniverseWorld {
           this.terrainMat.uniforms.uHasGroundTex.value = 1.0
         }
 
-        // Priority 0: First environment (Home) 3D assets
-        await this.ensureStationLoaded('home', 0)
+        // Priority 0: Home origin + immediate next-environment (About/passage) landmarks
+        // Together with phoenix_v2.glb this fulfills >= 25% of total universe asset bytes.
+        await Promise.all([
+          this.ensureStationLoaded('home', 0),
+          this.loadGltfCached('/assets/universe/sourced/ph_cliff_rock.glb', 0),
+          this.loadGltfCached('/assets/universe/sourced/ph_boulder.glb', 0),
+          this.loadGltfCached('/assets/universe/sourced/ph_wooden_lantern.glb', 0),
+          this.loadGltfCached('/assets/universe/sourced/ph_lion_guardian.glb', 0),
+          this.loadGltfCached('/assets/universe/blender/moksha_gateway_banner_frame.glb', 0),
+          this.loadGltfCached('/assets/universe/blender/moksha_basalt_pedestal.glb', 0),
+        ])
         if (this.disposed) return
 
-        // Non-blocking shader pre-warm for backdrop & home if compileAsync is supported
-        const rendererAny = this.rendererRef as (THREE.WebGLRenderer & {
-          compileAsync?: (scene: THREE.Object3D, cam: THREE.Camera) => Promise<void>
-        }) | null
-        if (rendererAny && typeof rendererAny.compileAsync === 'function' && this.cameraRef) {
-          const prevHomeVis = this.homeGroup.visible
-          this.homeGroup.visible = true
-          await Promise.race([
-            rendererAny.compileAsync(this.homeGroup, this.cameraRef).catch(() => {}),
-            new Promise<void>((r) => window.setTimeout(r, 450)),
-          ])
-          if (!this.disposed) this.homeGroup.visible = prevHomeVis
-        }
+        // Build all transition passages using already-loaded Priority 0 GLBs (zero extra bytes!)
+        // so the Home -> About passage continuously exists before entry.
+        await this.populatePassages(0)
+        if (this.disposed) return
+
+        // Pre-warm detached homeGroup shaders before entry (never flashes unfinished geometry)
+        await this.prewarmDetachedGroup(this.homeGroup)
       })()
     }
 
     await this.firstEnvPromise
     if (!this.disposed && !this.progressiveStarted) {
       this.progressiveStarted = true
+      if (import.meta.env.DEV && typeof window !== 'undefined') {
+        ;(window as unknown as Record<string, unknown>).__MOKSHA_ASSET_DIAG__ = () =>
+          this.getAssetDiagnostics()
+      }
       void this.preloadSecondaryAndProgressive()
     }
   }
 
   private async preloadSecondaryAndProgressive(): Promise<void> {
-    // Load remaining distant 2D horizons, transition passages, and all stations immediately in priority order
+    // Load remaining distant 2D horizons and all stations asynchronously in strict flight-path priority order
     const texturesTask = Promise.all([
       this.loadTextureAsync('/assets/universe/2d/sky_twilight_silhouettes.webp', 2, 2),
       this.loadTextureAsync('/assets/universe/2d/sky_golden_horizon.webp', 2, 3),
@@ -1354,56 +1756,105 @@ export class FlightUniverseWorld {
       }
     })
 
-    const passagesTask = this.populatePassages(1).then(() => this.prewarmStation(this.passageGroup))
     const stationTasks = STATION_ORDER.slice(1).map((id, idx) =>
-      this.ensureStationLoaded(id, idx + 2)
+      this.ensureStationLoaded(id, idx + 1)
     )
-    await Promise.all([texturesTask, passagesTask, ...stationTasks])
+    await Promise.all([texturesTask, ...stationTasks])
+  }
+
+  private commitStagingChildren(staging: THREE.Group, dest: THREE.Group): void {
+    while (staging.children.length > 0) {
+      dest.add(staging.children[0])
+    }
   }
 
   private ensureStationLoaded(id: UniverseStationId, priority = 4): Promise<void> {
     const existing = this.stationPromises.get(id)
     if (existing) {
+      this.assetManager.boostStation(id, priority)
       return existing
     }
 
     const run = async () => {
       try {
         switch (id) {
-          case 'home':
-            await this.populateHomeOrigin(priority)
+          case 'home': {
+            const staging = new THREE.Group()
+            await this.populateHomeOrigin(priority, staging)
+            if (this.disposed) return
+            await this.prewarmDetachedGroup(staging)
+            this.commitStagingChildren(staging, this.homeGroup)
             break
-          case 'about':
-            await this.populateAboutGateway(priority)
-            await this.prewarmStation(this.aboutGroup)
+          }
+          case 'about': {
+            const staging = new THREE.Group()
+            await this.populateAboutGateway(priority, staging)
+            if (this.disposed) return
+            await this.prewarmDetachedGroup(staging)
+            this.commitStagingChildren(staging, this.aboutGroup)
             break
-          case 'events':
-            await this.populateEventsFestivalWorld(priority)
-            await this.prewarmStation(this.eventsGroup)
+          }
+          case 'events': {
+            const staging = new THREE.Group()
+            await this.populateEventsFestivalWorld(priority, staging)
+            if (this.disposed) return
+            await this.prewarmDetachedGroup(staging)
+            this.commitStagingChildren(staging, this.eventsGroup)
             break
-          case 'artists':
-            await this.populateArtistsCorridor(priority)
-            await this.prewarmStation(this.artistsGroup)
+          }
+          case 'artists': {
+            const staging = new THREE.Group()
+            await this.populateArtistsCorridor(priority, staging)
+            if (this.disposed) return
+            await this.prewarmDetachedGroup(staging)
+            this.commitStagingChildren(staging, this.artistsGroup)
             break
-          case 'legacy':
-            await this.populateLegacyArchive(priority)
-            await this.prewarmStation(this.legacyGroup)
+          }
+          case 'legacy': {
+            const staging = new THREE.Group()
+            await this.populateLegacyArchive(priority, staging)
+            if (this.disposed) return
+            await this.prewarmDetachedGroup(staging)
+            this.commitStagingChildren(staging, this.legacyGroup)
             break
-          case 'gallery':
-            await this.populateGalleryUniverse(priority)
-            await this.prewarmStation(this.galleryGroup)
+          }
+          case 'gallery': {
+            const staging = new THREE.Group()
+            await this.populateGalleryUniverse(priority, staging)
+            if (this.disposed) return
+            await this.prewarmDetachedGroup(staging)
+            this.commitStagingChildren(staging, this.galleryGroup)
             break
+          }
           case 'visit':
-          case 'closing':
-            await this.populateVisitAndClosing(priority)
-            await this.prewarmStation(this.visitGroup)
-            await this.prewarmStation(this.closingGroup)
+          case 'closing': {
+            const visitStaging = new THREE.Group()
+            const closingStaging = new THREE.Group()
+            await this.populateVisitAndClosing(priority, visitStaging, closingStaging)
+            if (this.disposed) return
+            await Promise.all([
+              this.prewarmDetachedGroup(visitStaging),
+              this.prewarmDetachedGroup(closingStaging),
+            ])
+            this.commitStagingChildren(visitStaging, this.visitGroup)
+            this.commitStagingChildren(closingStaging, this.closingGroup)
             this.stationReady.visit = true
             this.stationReady.closing = true
             break
+          }
         }
         if (!this.disposed) {
           this.stationReady[id] = true
+          if (import.meta.env.DEV) {
+            const meta = UNIVERSE_STATIONS.find((s) => s.id === id)
+            if (meta && id !== 'home' && Math.abs(this.lastProgress - meta.focusProgress) < 0.34) {
+              this.lateLoadEvents.push({
+                station: id,
+                progress: this.lastProgress,
+                focus: meta.focusProgress,
+              })
+            }
+          }
         }
       } catch (err) {
         console.warn(`[FlightUniverseWorld] Station "${id}" load degraded:`, err)
@@ -1420,7 +1871,7 @@ export class FlightUniverseWorld {
     return promise
   }
 
-  private async populateHomeOrigin(priority = 0): Promise<void> {
+  private async populateHomeOrigin(priority = 0, target: THREE.Group = this.homeGroup): Promise<void> {
     const [firePit, boulder, pedestalTemplate] = await Promise.all([
       this.loadGltfCached('/assets/universe/sourced/ph_stone_fire_pit.glb', priority),
       this.loadGltfCached('/assets/universe/sourced/ph_boulder.glb', priority),
@@ -1436,14 +1887,14 @@ export class FlightUniverseWorld {
         b.position.set(side * 13.5, -7.0, -18.5)
         b.scale.setScalar(1.35)
         b.rotation.y = side * 0.8
-        this.homeGroup.add(b)
+        target.add(b)
       }
       if (firePit) {
         const fp = firePit.clone()
         this.styleSourcedGroup(fp, '#3d2a20', 0.2)
         fp.position.set(side * 10.6, -6.5, -16.0)
         fp.scale.setScalar(1.1)
-        this.homeGroup.add(fp)
+        target.add(fp)
       }
     }
 
@@ -1455,7 +1906,7 @@ export class FlightUniverseWorld {
 
     monument.add(this.createBasaltPedestal(pedestalTemplate, 2.4, 1.2, 2.4))
 
-    const pillarGeo = new THREE.BoxGeometry(1.5, 2.8, 0.55)
+    const pillarGeo = new RoundedBoxGeometry(1.5, 2.8, 0.55, 3, 0.16)
     const pillarMat = new THREE.MeshStandardMaterial({
       color: '#17100B',
       roughness: 0.58,
@@ -1479,7 +1930,7 @@ export class FlightUniverseWorld {
     board.userData.indexBillboard = true
     monument.add(board)
 
-    const frameGeo = new THREE.BoxGeometry(boardW + 0.24, boardH + 0.24, 0.16)
+    const frameGeo = new RoundedBoxGeometry(boardW + 0.24, boardH + 0.24, 0.16, 3, 0.07)
     const frameMat = new THREE.MeshStandardMaterial({
       color: '#0D0906',
       roughness: 0.5,
@@ -1492,14 +1943,120 @@ export class FlightUniverseWorld {
     frame.position.set(0, 5.525, 0.2)
     monument.add(frame)
 
-    const { pos, quat } = this.placeAlongStation(0.105, 5.4, -5.6, -0.22)
+    const { pos, quat } = this.placeAlongStation(0.096, 6.0, -5.6, -0.26)
     monument.position.copy(pos)
     monument.quaternion.copy(quat)
     this.registerInteractiveBanner(monument, 'home', 'MOKSHA X Index', { openIndex: true })
     this.indexGroup.add(monument)
   }
 
-  private async populateAboutGateway(priority = 1): Promise<void> {
+  private getSharedObsidianMat(): THREE.MeshStandardMaterial {
+    if (!this.sharedObsidianMat) {
+      this.sharedObsidianMat = new THREE.MeshStandardMaterial({
+        color: '#1b130e',
+        roughness: 0.62,
+        metalness: 0.28,
+        envMapIntensity: 0.36,
+      })
+      this.createdMaterials.push(this.sharedObsidianMat)
+    }
+    return this.sharedObsidianMat
+  }
+
+  private getSharedBronzeMat(): THREE.MeshStandardMaterial {
+    if (!this.sharedBronzeMat) {
+      this.sharedBronzeMat = new THREE.MeshStandardMaterial({
+        color: '#a88042',
+        roughness: 0.35,
+        metalness: 0.78,
+        envMapIntensity: 0.58,
+      })
+      this.createdMaterials.push(this.sharedBronzeMat)
+    }
+    return this.sharedBronzeMat
+  }
+
+  private createBronzeFinial(scale = 1.0): THREE.Group {
+    const grp = new THREE.Group()
+    if (!this.sharedFinialGeo) {
+      const profile = [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.32, 0.04),
+        new THREE.Vector2(0.24, 0.22),
+        new THREE.Vector2(0.16, 0.56),
+        new THREE.Vector2(0.22, 0.72),
+        new THREE.Vector2(0.09, 1.15),
+        new THREE.Vector2(0.0, 1.55),
+      ]
+      this.sharedFinialGeo = new THREE.LatheGeometry(profile, 12)
+      this.disposables.push(this.sharedFinialGeo)
+    }
+    const spire = new THREE.Mesh(this.sharedFinialGeo, this.getSharedBronzeMat())
+    spire.scale.setScalar(scale)
+    grp.add(spire)
+    return grp
+  }
+
+  private refineMonumentMeshes(
+    root: THREE.Object3D,
+    kind: 'artist' | 'legacy' | 'gallery' | 'horizon'
+  ): void {
+    if (kind === 'artist') {
+      const finial = root.getObjectByName('Finial')
+      if (finial) {
+        const pos = finial.position.clone()
+        finial.visible = false
+        const sculpted = this.createBronzeFinial(0.85)
+        sculpted.position.copy(pos)
+        sculpted.position.y -= 0.15
+        root.add(sculpted)
+      }
+      return
+    }
+
+    if (kind === 'legacy') {
+      // Three.js GLTFLoader sanitizes dots in node names (e.g. CrownRing_5.2 -> CrownRing_52)
+      root.traverse((obj) => {
+        if (obj.name.startsWith('CrownRing_5') || obj.name.startsWith('CrownRing_52')) {
+          obj.visible = false
+        }
+      })
+      const spire = root.getObjectByName('Spire')
+      if (spire) {
+        const pos = spire.position.clone()
+        spire.visible = false
+        const sculpted = this.createBronzeFinial(1.05)
+        sculpted.position.copy(pos)
+        sculpted.position.y -= 0.25
+        root.add(sculpted)
+      }
+      return
+    }
+
+    if (kind === 'horizon') {
+      // Upgraded Blender GLB natively includes sculpted SunCrestOuter, SunCrestInner, SunCrestSpire & WingFins
+      return
+    }
+
+    if (kind === 'gallery') {
+      // Calm cornice & pilaster trim so Gallery top edge never blows out into harsh bloom
+      const bronzeMat = new THREE.MeshStandardMaterial({
+        color: '#9c7840',
+        roughness: 0.38,
+        metalness: 0.72,
+        envMapIntensity: 0.48,
+      })
+      this.createdMaterials.push(bronzeMat)
+      root.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return
+        if (obj.name === 'Cornice' || obj.name.startsWith('PilasterGold_')) {
+          ;(obj as THREE.Mesh).material = bronzeMat
+        }
+      })
+    }
+  }
+
+  private async populateAboutGateway(priority = 1, target: THREE.Group = this.aboutGroup): Promise<void> {
     const [fortKit, lion, woodLantern, cliff, ironGate, pedestalTemplate, bannerFrameTemplate] =
       await Promise.all([
         this.loadGltfCached('/assets/universe/sourced/ph_fort_kit.glb', priority),
@@ -1521,7 +2078,7 @@ export class FlightUniverseWorld {
         c.position.copy(pos)
         c.quaternion.copy(quat)
         c.scale.setScalar(1.25)
-        this.aboutGroup.add(c)
+        target.add(c)
       }
       if (fortKit) {
         const towerNode = fortKit.getObjectByName('Fort_Tower')
@@ -1533,7 +2090,7 @@ export class FlightUniverseWorld {
           t.position.copy(pos)
           t.quaternion.copy(quat)
           t.scale.setScalar(0.8)
-          this.aboutGroup.add(t)
+          target.add(t)
         }
         if (gateNode) {
           const g = gateNode.clone()
@@ -1542,7 +2099,7 @@ export class FlightUniverseWorld {
           g.position.copy(pos)
           g.quaternion.copy(quat)
           g.scale.setScalar(1.15)
-          this.aboutGroup.add(g)
+          target.add(g)
         }
       }
       if (ironGate) {
@@ -1552,20 +2109,20 @@ export class FlightUniverseWorld {
         ig.position.copy(pos)
         ig.quaternion.copy(quat)
         ig.scale.setScalar(1.45)
-        this.aboutGroup.add(ig)
+        target.add(ig)
       }
       if (lion) {
         const ped = this.createBasaltPedestal(pedestalTemplate, 2.5, 1.5, 2.5)
         const l = lion.clone()
-        this.styleSourcedGroup(l, '#5b4436', 0.34)
+        this.styleSourcedGroup(l, '#8a6c56', 0.48)
         l.position.y = 1.5
         l.scale.setScalar(0.95)
         const holder = new THREE.Group()
         holder.add(ped, l)
-        const { pos, quat } = this.placeAlongStation(0.180, side * 9.2, -6.0, -side * 0.42)
+        const { pos, quat } = this.placeAlongStation(0.188, side * 8.2, -6.0, -side * 0.42)
         holder.position.copy(pos)
         holder.quaternion.copy(quat)
-        this.aboutGroup.add(holder)
+        target.add(holder)
       }
       if (woodLantern) {
         const wl = woodLantern.clone()
@@ -1574,7 +2131,7 @@ export class FlightUniverseWorld {
         wl.position.copy(pos)
         wl.quaternion.copy(quat)
         wl.scale.setScalar(1.05)
-        this.aboutGroup.add(wl)
+        target.add(wl)
       }
     }
 
@@ -1587,16 +2144,17 @@ export class FlightUniverseWorld {
       height: 410,
     })
     this.createdTextures.push(bannerTex)
-    const { pos, quat } = this.placeAlongStation(0.194, 6.4, 3.65, -0.34)
+    const { pos, quat } = this.placeAlongStation(0.205, 3.8, 2.6, -0.22)
     if (bannerFrameTemplate) {
       const bf = bannerFrameTemplate.clone()
       this.styleSourcedGroup(bf, '#b89f86', 0.28)
       bf.position.copy(pos)
       bf.quaternion.copy(quat)
+      bf.scale.setScalar(0.78)
       this.applyTextureToNamedMesh(bf, 'BannerSurface_About', bannerTex, 0.34, false)
       this.registerInteractiveBanner(bf, 'about', 'About — The Gateway of Culture')
-      this.recordStationFocus('about', pos, 0.194, 12.2, 0.5)
-      this.aboutGroup.add(bf)
+      this.recordStationFocus('about', pos, 0.205, 12.2, 0.5)
+      target.add(bf)
     }
   }
 
@@ -1620,7 +2178,7 @@ export class FlightUniverseWorld {
     }
   }
 
-  private async populateEventsFestivalWorld(priority = 2): Promise<void> {
+  private async populateEventsFestivalWorld(priority = 2, target: THREE.Group = this.eventsGroup): Promise<void> {
     const [stageTemplate, firePit, cliff] = await Promise.all([
       this.loadGltfCached('/assets/universe/blender/moksha_festival_stage.glb', priority),
       this.loadGltfCached('/assets/universe/sourced/ph_stone_fire_pit.glb', priority),
@@ -1633,6 +2191,7 @@ export class FlightUniverseWorld {
       p: number
       lat: number
       yaw: number
+      scale: number
       kicker: string
       title: string
       sub: string
@@ -1640,9 +2199,10 @@ export class FlightUniverseWorld {
       festivalTab: 'events' | 'competitions'
     }> = [
       {
-        p: 0.348,
-        lat: 13.8,
-        yaw: -0.44,
+        p: 0.376,
+        lat: 6.4,
+        yaw: -0.32,
+        scale: 0.86,
         kicker: 'III · THE FESTIVAL WORLD',
         title: 'MAIN STAGE & ARENAS',
         sub: 'Pro-Nite · DJ Night · Comedy · Elegancia · Aaveg · Malhar',
@@ -1650,9 +2210,10 @@ export class FlightUniverseWorld {
         festivalTab: 'events',
       },
       {
-        p: 0.382,
-        lat: -14.2,
-        yaw: 0.44,
+        p: 0.394,
+        lat: -9.8,
+        yaw: 0.42,
+        scale: 0.92,
         kicker: 'COMPETITIONS & GEAR',
         title: 'SIX ARENAS · EDITION MERCH',
         sub: 'Dance · Band Battle · Runway · Drama · Campus Collection',
@@ -1669,7 +2230,7 @@ export class FlightUniverseWorld {
         c.position.copy(pos)
         c.quaternion.copy(quat)
         c.scale.setScalar(1.3)
-        this.eventsGroup.add(c)
+        target.add(c)
       }
       if (stageTemplate) {
         const stage = stageTemplate.clone()
@@ -1677,7 +2238,7 @@ export class FlightUniverseWorld {
         const { pos, quat } = this.placeAlongStation(cfg.p, cfg.lat, -5.8, cfg.yaw)
         stage.position.copy(pos)
         stage.quaternion.copy(quat)
-        stage.scale.setScalar(1.0)
+        stage.scale.setScalar(cfg.scale)
         const bannerTex = createArchitecturalBannerTexture({
           kicker: cfg.kicker,
           title: cfg.title,
@@ -1686,14 +2247,15 @@ export class FlightUniverseWorld {
           height: 409,
         })
         this.createdTextures.push(bannerTex)
-        this.applyTextureToNamedMesh(stage, 'BannerSurface_Events', bannerTex, 0.34, false)
+        this.applyTextureToNamedMesh(stage, 'BannerSurface_Events', bannerTex, 0.26, false)
+        // Upgraded Blender GLB natively includes stepped dais, fluted columns, ember apron & 5-rib acoustic shell
         this.registerInteractiveBanner(stage, 'events', cfg.bannerLabel, {
           festivalTab: cfg.festivalTab,
         })
         if (cfg.p < 0.36) {
           this.recordStationFocus('events', pos.clone().add(new THREE.Vector3(0, 3.2, 0)), cfg.p, 14.5, 0.8)
         }
-        this.eventsGroup.add(stage)
+        target.add(stage)
       }
       if (firePit) {
         const fp = firePit.clone()
@@ -1702,12 +2264,12 @@ export class FlightUniverseWorld {
         fp.position.copy(pos)
         fp.quaternion.copy(quat)
         fp.scale.setScalar(1.15)
-        this.eventsGroup.add(fp)
+        target.add(fp)
       }
     }
   }
 
-  private async populateArtistsCorridor(priority = 3): Promise<void> {
+  private async populateArtistsCorridor(priority = 3, target: THREE.Group = this.artistsGroup): Promise<void> {
     const [monolithTemplate, statue, bust] = await Promise.all([
       this.loadGltfCached('/assets/universe/blender/moksha_artist_monolith.glb', priority),
       this.loadGltfCached('/assets/universe/sourced/ph_monument_statue.glb', priority),
@@ -1723,17 +2285,77 @@ export class FlightUniverseWorld {
     )
     if (this.disposed) return
 
-    // Span p = 0.495 .. 0.558 so Performance Corridor opens straight ahead on Artists arrival
+    // Span p = 0.506 .. 0.566 so front-left monolith is never clipped and corridor opens cleanly
+    const entranceArchTex = createArchitecturalBannerTexture({
+      kicker: 'IV · THE PERFORMANCE CORRIDOR',
+      title: 'PAST HEADLINERS · 2012–2025',
+      subtitle: '2026 Lineup TBA · NIT Agartala',
+      width: 1536,
+      height: 300,
+    })
+    this.createdTextures.push(entranceArchTex)
+    {
+      const { pos, quat } = this.placeAlongStation(0.520, 0, 3.05, 0)
+      const archBannerGeo = new THREE.PlaneGeometry(8.6, 1.68)
+      const archBannerMat = new THREE.MeshStandardMaterial({
+        map: entranceArchTex,
+        emissiveMap: entranceArchTex,
+        emissive: new THREE.Color('#ffe8c8'),
+        emissiveIntensity: 0.18,
+        roughness: 0.44,
+        metalness: 0.08,
+        envMapIntensity: 0.16,
+      })
+      const plinthGeo = new THREE.CylinderGeometry(0.62, 0.86, 1.15, 8)
+      const archGoldMat = this.getSharedBronzeMat()
+      const archObsidianMat = this.getSharedObsidianMat()
+      this.disposables.push(archBannerGeo, plinthGeo)
+      this.createdMaterials.push(archBannerMat)
+      const headerGrp = new THREE.Group()
+      headerGrp.position.copy(pos)
+      headerGrp.quaternion.copy(quat)
+      const board = new THREE.Mesh(archBannerGeo, archBannerMat)
+      // Sculptural cantilevered twin bronze-and-obsidian crescent pylons cradling the banner
+      for (const side of [-1, 1]) {
+        const pylonCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 6.0, -8.55, -0.1),
+          new THREE.Vector3(side * 6.65, -4.8, -0.25),
+          new THREE.Vector3(side * 5.7, -1.6, -0.15),
+          new THREE.Vector3(side * 4.35, 0.0, -0.04),
+        ])
+        const pylonCurveInner = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 5.65, -8.55, 0.12),
+          new THREE.Vector3(side * 6.15, -4.8, 0.0),
+          new THREE.Vector3(side * 5.3, -1.8, 0.06),
+          new THREE.Vector3(side * 4.25, -0.25, 0.08),
+        ])
+        const pylonOuterGeo = new THREE.TubeGeometry(pylonCurve, 24, 0.22, 8, false)
+        const pylonInnerGeo = new THREE.TubeGeometry(pylonCurveInner, 22, 0.11, 6, false)
+        this.disposables.push(pylonOuterGeo, pylonInnerGeo)
+        const plinth = new THREE.Mesh(plinthGeo, archObsidianMat)
+        plinth.position.set(side * 5.85, -8.55, -0.02)
+        headerGrp.add(
+          plinth,
+          new THREE.Mesh(pylonOuterGeo, archObsidianMat),
+          new THREE.Mesh(pylonInnerGeo, archGoldMat)
+        )
+      }
+      headerGrp.add(board)
+      this.registerInteractiveBanner(headerGrp, 'artists', 'Artists — Performance Corridor')
+      target.add(headerGrp)
+    }
+
     for (let i = 0; i < featured.length; i++) {
       const a = featured[i]
       const side = i % 2 === 0 ? -1 : 1
-      const p = 0.495 + (i / (featured.length - 1)) * 0.063
-      const lat = side * (10.2 + (i % 2) * 1.4)
+      const p = 0.506 + (i / (featured.length - 1)) * 0.06
+      const lat = side * (11.2 + (i % 2) * 1.2)
       const yaw = -side * 0.46
 
       if (monolithTemplate) {
         const m = monolithTemplate.clone()
         this.styleSourcedGroup(m, '#b89f86', 0.28)
+        this.refineMonumentMeshes(m, 'artist')
         const { pos, quat } = this.placeAlongStation(p, lat, -5.8, yaw)
         m.position.copy(pos)
         m.quaternion.copy(quat)
@@ -1752,10 +2374,16 @@ export class FlightUniverseWorld {
         this.createdTextures.push(plaqueTex)
         this.applyTextureToNamedMesh(m, 'DisplaySurface_Artist', plaqueTex, 0.0, false, true)
         this.registerInteractiveBanner(m, 'artists', `Artists — ${a.name}`, { artistIndex: i })
+        const groundRingGeo = new THREE.TorusGeometry(1.95, 0.06, 6, 32)
+        groundRingGeo.rotateX(Math.PI * 0.5)
+        this.disposables.push(groundRingGeo)
+        const groundRing = new THREE.Mesh(groundRingGeo, this.getSharedBronzeMat())
+        groundRing.position.y = 0.05
+        m.add(groundRing)
         if (i === 1) {
           this.recordStationFocus('artists', pos.clone().add(new THREE.Vector3(0, 3.4, 0)), p, 12.5, 0.6)
         }
-        this.artistsGroup.add(m)
+        target.add(m)
       }
 
       const sculpt = i % 2 === 0 ? statue : bust
@@ -1766,12 +2394,12 @@ export class FlightUniverseWorld {
         s.position.copy(pos)
         s.quaternion.copy(quat)
         s.scale.setScalar(i % 2 === 0 ? 1.15 : 1.05)
-        this.artistsGroup.add(s)
+        target.add(s)
       }
     }
   }
 
-  private async populateLegacyArchive(priority = 4): Promise<void> {
+  private async populateLegacyArchive(priority = 4, target: THREE.Group = this.legacyGroup): Promise<void> {
     const [steleTemplate, candelabra, fortKit, lion, horseStatue, pedestalTemplate] =
       await Promise.all([
         this.loadGltfCached('/assets/universe/blender/moksha_archive_stele.glb', priority),
@@ -1800,6 +2428,7 @@ export class FlightUniverseWorld {
       if (steleTemplate) {
         const st = steleTemplate.clone()
         this.styleSourcedGroup(st, '#b89f86', 0.28)
+        this.refineMonumentMeshes(st, 'legacy')
         const { pos, quat } = this.placeAlongStation(p, lat, -5.9, yaw)
         st.position.copy(pos)
         st.quaternion.copy(quat)
@@ -1820,7 +2449,7 @@ export class FlightUniverseWorld {
         if (i === 1) {
           this.recordStationFocus('legacy', pos.clone().add(new THREE.Vector3(0, 3.4, 0)), p, 12.5, 0.8)
         }
-        this.legacyGroup.add(st)
+        target.add(st)
       }
 
       if (candelabra && i % 2 === 0) {
@@ -1830,7 +2459,7 @@ export class FlightUniverseWorld {
         cb.position.copy(pos)
         cb.quaternion.copy(quat)
         cb.scale.setScalar(1.0)
-        this.legacyGroup.add(cb)
+        target.add(cb)
       }
     }
 
@@ -1844,7 +2473,7 @@ export class FlightUniverseWorld {
           w.position.copy(pos)
           w.quaternion.copy(quat)
           w.scale.setScalar(0.85)
-          this.legacyGroup.add(w)
+          target.add(w)
         }
       }
     }
@@ -1859,7 +2488,7 @@ export class FlightUniverseWorld {
       const { pos, quat } = this.placeAlongStation(0.672, 9.6, -5.9, -0.45)
       holder.position.copy(pos)
       holder.quaternion.copy(quat)
-      this.legacyGroup.add(holder)
+      target.add(holder)
     }
     if (horseStatue) {
       const ped = this.createBasaltPedestal(pedestalTemplate, 2.8, 1.4, 2.8)
@@ -1872,22 +2501,37 @@ export class FlightUniverseWorld {
       const { pos, quat } = this.placeAlongStation(0.692, -9.8, -5.9, 0.45)
       holder.position.copy(pos)
       holder.quaternion.copy(quat)
-      this.legacyGroup.add(holder)
+      target.add(holder)
+    }
+
+    // Sculptural Decade Timeline Wave: twin brushed-gold bronze ribbons spanning MOKSHA I-X
+    for (const side of [-1, 1]) {
+      const wavePts: THREE.Vector3[] = []
+      for (let s = 0; s <= 12; s++) {
+        const u = s / 12
+        const p = THREE.MathUtils.lerp(0.635, 0.720, u)
+        const { pos } = this.placeAlongStation(p, side * (8.6 + Math.sin(u * Math.PI * 2) * 1.4), 2.8 + Math.sin(u * Math.PI * 3) * 0.75, 0)
+        wavePts.push(pos)
+      }
+      const waveGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wavePts), 40, 0.09, 6, false)
+      this.disposables.push(waveGeo)
+      target.add(new THREE.Mesh(waveGeo, this.getSharedBronzeMat()))
     }
   }
 
-  private async populateGalleryUniverse(priority = 5): Promise<void> {
-    const [pavilionTemplate, bust, boulder] = await Promise.all([
+  private async populateGalleryUniverse(priority = 5, target: THREE.Group = this.galleryGroup): Promise<void> {
+    const [pavilionTemplate, bust, boulder, pedestalTemplate] = await Promise.all([
       this.loadGltfCached('/assets/universe/blender/moksha_gallery_pavilion.glb', priority),
       this.loadGltfCached('/assets/universe/sourced/ph_marble_bust.glb', priority),
       this.loadGltfCached('/assets/universe/sourced/ph_boulder.glb', priority),
+      this.loadGltfCached('/assets/universe/blender/moksha_basalt_pedestal.glb', priority),
     ])
     if (this.disposed) return
 
-    // Positioned ahead of Gallery focus (0.79) across p = 0.812 and 0.842
+    // Positioned ahead of Gallery focus (0.79) across p = 0.824 and 0.850 so walls sit fully framed
     const sets = [
-      { p: 0.812, lat: 12.6, yaw: -0.45, photos: GALLERY_PHOTOS.slice(0, 3) },
-      { p: 0.842, lat: -12.8, yaw: 0.45, photos: GALLERY_PHOTOS.slice(3, 6) },
+      { p: 0.824, lat: 9.8, yaw: -0.38, photos: GALLERY_PHOTOS.slice(0, 3) },
+      { p: 0.850, lat: -10.2, yaw: 0.40, photos: GALLERY_PHOTOS.slice(3, 6) },
     ]
 
     for (const s of sets) {
@@ -1898,15 +2542,16 @@ export class FlightUniverseWorld {
         b.position.copy(pos)
         b.quaternion.copy(quat)
         b.scale.setScalar(1.4)
-        this.galleryGroup.add(b)
+        target.add(b)
       }
       if (pavilionTemplate) {
         const pav = pavilionTemplate.clone()
         this.styleSourcedGroup(pav, '#b89f86', 0.28)
+        this.refineMonumentMeshes(pav, 'gallery')
         const { pos, quat } = this.placeAlongStation(s.p, s.lat, -5.8, s.yaw)
         pav.position.copy(pos)
         pav.quaternion.copy(quat)
-        pav.scale.setScalar(1.0)
+        pav.scale.setScalar(0.88)
 
         const bannerTex = createArchitecturalBannerTexture({
           kicker: 'VI · THE MEMORY UNIVERSE',
@@ -1923,6 +2568,7 @@ export class FlightUniverseWorld {
             title: ph.title,
             subtitle: ph.caption,
             monogram: 'MKX',
+            galleryCategory: ph.category,
             width: 512,
             height: 662,
           })
@@ -1933,21 +2579,29 @@ export class FlightUniverseWorld {
         if (s.p < 0.83) {
           this.recordStationFocus('gallery', pos.clone().add(new THREE.Vector3(0, 3.2, 0)), s.p, 13.5, 0.8)
         }
-        this.galleryGroup.add(pav)
+        target.add(pav)
       }
       if (bust) {
+        const ped = this.createBasaltPedestal(pedestalTemplate, 1.6, 1.35, 1.6)
         const bu = bust.clone()
-        this.styleSourcedGroup(bu, '#8b7765', 0.34)
-        const { pos, quat } = this.placeAlongStation(s.p - 0.012, s.lat * 0.72, -5.8, s.yaw)
-        bu.position.copy(pos)
-        bu.quaternion.copy(quat)
+        this.styleSourcedGroup(bu, '#9e8872', 0.42)
+        bu.position.y = 1.35
         bu.scale.setScalar(0.95)
-        this.galleryGroup.add(bu)
+        const holder = new THREE.Group()
+        holder.add(ped, bu)
+        const { pos, quat } = this.placeAlongStation(s.p - 0.012, s.lat * 0.72, -5.8, s.yaw)
+        holder.position.copy(pos)
+        holder.quaternion.copy(quat)
+        target.add(holder)
       }
     }
   }
 
-  private async populateVisitAndClosing(priority = 6): Promise<void> {
+  private async populateVisitAndClosing(
+    priority = 6,
+    visitTarget: THREE.Group = this.visitGroup,
+    closingTarget: THREE.Group = this.closingGroup
+  ): Promise<void> {
     const [sanctuaryTemplate, horizonTemplate, woodLantern] = await Promise.all([
       this.loadGltfCached('/assets/universe/blender/moksha_sanctuary_pavilion.glb', priority),
       this.loadGltfCached('/assets/universe/blender/moksha_horizon_arch.glb', priority),
@@ -1959,10 +2613,12 @@ export class FlightUniverseWorld {
     if (sanctuaryTemplate) {
       const sanc = sanctuaryTemplate.clone()
       this.styleSourcedGroup(sanc, '#b89f86', 0.28)
-      const { pos, quat } = this.placeAlongStation(0.942, 10.2, -5.8, -0.36)
+      const { pos, quat } = this.placeAlongStation(0.954, 4.8, -5.8, -0.3)
       sanc.position.copy(pos)
       sanc.quaternion.copy(quat)
-      sanc.scale.setScalar(0.86)
+      sanc.scale.setScalar(0.76)
+
+      // Upgraded Blender GLB natively includes stepped rotunda dais, 12-rib open lotus dome, chalice altar & ember bowl
 
       const bannerTex = createArchitecturalBannerTexture({
         kicker: 'VII · THE FINAL DESTINATION',
@@ -1974,8 +2630,8 @@ export class FlightUniverseWorld {
       this.createdTextures.push(bannerTex)
       this.applyTextureToNamedMesh(sanc, 'BannerSurface_Visit', bannerTex, 0.34, false)
       this.registerInteractiveBanner(sanc, 'visit', 'Visit — NIT Agartala Sanctuary')
-      this.recordStationFocus('visit', pos.clone().add(new THREE.Vector3(0, 3.0, 0)), 0.942, 13.0, 0.8)
-      this.visitGroup.add(sanc)
+      this.recordStationFocus('visit', pos.clone().add(new THREE.Vector3(0, 3.0, 0)), 0.954, 13.0, 0.8)
+      visitTarget.add(sanc)
     }
 
     for (const side of [-1, 1]) {
@@ -1986,7 +2642,7 @@ export class FlightUniverseWorld {
         wl.position.copy(pos)
         wl.quaternion.copy(quat)
         wl.scale.setScalar(1.1)
-        this.visitGroup.add(wl)
+        visitTarget.add(wl)
       }
     }
 
@@ -1995,6 +2651,8 @@ export class FlightUniverseWorld {
     if (horizonTemplate) {
       const arch = horizonTemplate.clone()
       this.styleSourcedGroup(arch, '#a8844c', 0.36, true)
+      this.refineMonumentMeshes(arch, 'horizon')
+      // Upgraded Blender GLB natively includes battered pylons, integrated 4-tier Phoenix-wing fins & sculpted SunCrest
       const { pos, quat } = this.placeAlongStation(1.0, 0, -6.2, 0)
       pos.addScaledVector(this._tan, 34.0)
       arch.position.copy(pos)
@@ -2011,7 +2669,7 @@ export class FlightUniverseWorld {
       this.applyTextureToNamedMesh(arch, 'BannerSurface_Horizon', hTex, 0.34, false)
       this.registerInteractiveBanner(arch, 'closing', 'Horizon — Experience MOKSHA X')
       this.recordStationFocus('closing', pos.clone().add(new THREE.Vector3(0, 4.2, 0)), 1.0, 18.0, 1.0)
-      this.closingGroup.add(arch)
+      closingTarget.add(arch)
     }
   }
 
@@ -2063,9 +2721,16 @@ export class FlightUniverseWorld {
       return
     }
 
+    if (Math.abs(progress - this.lastProgress) > 0.0005) {
+      this.scrollDirection = progress >= this.lastProgress ? 'forward' : 'reverse'
+    }
+    this.lastProgress = progress
+
+    // Keep passages visible well beyond the 138m atmospheric fog wall (0.42 ≈ 160m)
+    // so arches emerge smoothly out of obsidian-amber haze instead of popping on/off.
     for (let i = 0; i < this.passageSegments.length; i++) {
       const seg = this.passageSegments[i]
-      seg.group.visible = Math.abs(progress - seg.p) <= 0.14
+      seg.group.visible = Math.abs(progress - seg.p) <= 0.42
     }
 
     const dawnBlend = Math.min(1, weights.closing * 1.15 + weights.visit * 0.35)
@@ -2102,51 +2767,59 @@ export class FlightUniverseWorld {
     }
     this.terrainMat.uniforms.uDawnBlend.value = dawnBlend
 
-    // Priority-boost upcoming (i+1, i+2) & reverse (i-1, i-2) environments well before transition entry
-    let waitingForUpcoming = false
-    for (let i = 0; i < STATION_ORDER.length; i++) {
-      const id = STATION_ORDER[i]
-      if (weights[id] > 0.01) {
-        if (!this.stationReady[id]) {
-          waitingForUpcoming = true
-          void this.ensureStationLoaded(id, 0)
-        }
-        const next1 = STATION_ORDER[i + 1]
-        if (next1 && !this.stationReady[next1]) void this.ensureStationLoaded(next1, 0)
-        const next2 = STATION_ORDER[i + 2]
-        if (next2 && !this.stationReady[next2]) void this.ensureStationLoaded(next2, 1)
-        const prev1 = STATION_ORDER[i - 1]
-        if (prev1 && !this.stationReady[prev1]) void this.ensureStationLoaded(prev1, 0)
-        const prev2 = STATION_ORDER[i - 2]
-        if (prev2 && !this.stationReady[prev2]) void this.ensureStationLoaded(prev2, 1)
+    // Predict upcoming stations along BOTH forward & reverse scroll direction
+    let activeIdx = 0
+    for (let i = UNIVERSE_STATIONS.length - 1; i >= 0; i--) {
+      if (progress >= UNIVERSE_STATIONS[i].start) {
+        activeIdx = i
+        break
       }
     }
+    const dir = this.scrollDirection === 'forward' ? 1 : -1
+    const curId = STATION_ORDER[activeIdx] ?? 'home'
+    const next1 = STATION_ORDER[activeIdx + dir] ?? null
+    const next2 = STATION_ORDER[activeIdx + dir * 2] ?? null
+    const prev1 = STATION_ORDER[activeIdx - dir] ?? null
+    this.currentStationId = curId
+    this.nextStationId = next1
 
-    // Never reveal a station before its essential assets are ready
-    const updateStationVis = (id: UniverseStationId, grp: THREE.Group, active: boolean) => {
-      const shouldShow = active && this.stationReady[id]
+    let waitingForUpcoming = false
+    if (!this.stationReady[curId]) {
+      waitingForUpcoming = true
+      void this.ensureStationLoaded(curId, 0)
+    }
+    if (next1 && !this.stationReady[next1]) {
+      waitingForUpcoming = true
+      void this.ensureStationLoaded(next1, 0)
+    }
+    if (next2 && !this.stationReady[next2]) void this.ensureStationLoaded(next2, 1)
+    if (prev1 && !this.stationReady[prev1]) void this.ensureStationLoaded(prev1, 1)
+    this.waitingForUpcoming = waitingForUpcoming
+
+    // Wide visibility window (0.42 ≈ 160m, strictly beyond the 138m fog wall!)
+    // Prepared stations continuously exist and emerge organically through distance fog — ZERO pop-in.
+    const updateStationVis = (id: UniverseStationId, grp: THREE.Group, focusProgress: number) => {
+      const shouldShow = this.stationReady[id] && Math.abs(progress - focusProgress) <= 0.42
       grp.visible = shouldShow
       const targetFade = shouldShow ? 1 : 0
       this.stationFade[id] += (targetFade - this.stationFade[id]) * 0.14
     }
 
-    updateStationVis('home', this.homeGroup, weights.home > 0.015 && worldReveal > 0.01)
-    updateStationVis('about', this.aboutGroup, weights.about > 0.015)
-    updateStationVis('events', this.eventsGroup, weights.events > 0.015)
-    updateStationVis('artists', this.artistsGroup, weights.artists > 0.015)
-    updateStationVis('legacy', this.legacyGroup, weights.legacy > 0.015)
-    updateStationVis('gallery', this.galleryGroup, weights.gallery > 0.015)
-    updateStationVis('visit', this.visitGroup, weights.visit > 0.015)
-    updateStationVis(
-      'closing',
-      this.closingGroup,
-      weights.closing > 0.015 || weights.visit > 0.15
-    )
+    updateStationVis('home', this.homeGroup, 0.0)
+    updateStationVis('about', this.aboutGroup, 0.165)
+    updateStationVis('events', this.eventsGroup, 0.32)
+    updateStationVis('artists', this.artistsGroup, 0.495)
+    updateStationVis('legacy', this.legacyGroup, 0.645)
+    updateStationVis('gallery', this.galleryGroup, 0.79)
+    updateStationVis('visit', this.visitGroup, 0.9)
+    updateStationVis('closing', this.closingGroup, 0.992)
 
-    // Passage mist curtains stay subtle when ready, and gently thicken if an upcoming station is still preparing
-    const targetVeilOpacity = (waitingForUpcoming ? 0.62 : 0.24) * worldReveal
+    // Passage mist curtains stay subtle when ready, and smoothly thicken when fast-scrolling ahead of loads
+    const targetVeilOpacity = (waitingForUpcoming ? 0.68 : 0.18) * worldReveal
     for (const vm of this.passageVeilMats) {
-      vm.opacity += (targetVeilOpacity - vm.opacity) * 0.12
+      const curOp = vm.uniforms.uOpacity.value as number
+      vm.uniforms.uOpacity.value = curOp + (targetVeilOpacity - curOp) * 0.12
+      vm.uniforms.uTime.value = time
     }
 
     this.splineDustMat.uniforms.uTime.value = time
