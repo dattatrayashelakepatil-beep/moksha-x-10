@@ -309,6 +309,8 @@ export function sampleFlightUniverse(
     )
   )
   const isPortrait = safeAspect < 0.85
+  // Continuous portrait factor: 0 on desktop/landscape (>= 1.0) -> 1 on narrow 0.42 portrait phones
+  const portraitFactor = safeAspect < 1.0 ? smoothstep(1.0, 0.42, safeAspect) : 0
 
   // 1. Sample 3D spline position and tangent
   UNIVERSE_PHOENIX_SPLINE.getPoint(splineT, _pPos)
@@ -327,7 +329,7 @@ export function sampleFlightUniverse(
   _basis.makeBasis(_right, _trueUp, _tangent)
   _flightQuat.setFromRotationMatrix(_basis)
 
-  const maxBank = calmMode ? 0.14 : 0.44
+  const maxBank = (calmMode ? 0.14 : 0.44) * (1 - portraitFactor * 0.35)
   const bankAngle = THREE.MathUtils.clamp(-turnCurvature * (calmMode ? 0.55 : 1.48), -maxBank, maxBank)
   _bankQuat.setFromAxisAngle(_tangent, bankAngle)
   _flightQuat.premultiply(_bankQuat).normalize()
@@ -353,9 +355,9 @@ export function sampleFlightUniverse(
   // into a spacious trailing vista once the Phoenix is formed and flying forward.
   const chaseWeight = smoothstep(0.068, 0.135, p) * (1.0 - smoothstep(0.955, 0.998, p) * 0.55)
   const stageCompositionWeight = bandWeight(p, 0.095, 0.145, 0.90, 0.955)
-  const trailDist = 7.65 + (isPortrait ? 0.95 * stageCompositionWeight : 0.0)
-  const camLateralOffset = -turnCurvature * (calmMode ? 0.22 : 0.54)
-  const camHeightOffset = 0.78 - climbSlope * 0.45
+  const trailDist = 7.65 + portraitFactor * 5.55
+  const camLateralOffset = -turnCurvature * (calmMode ? 0.22 : 0.54) * (1 - portraitFactor * 0.65)
+  const camHeightOffset = 0.78 + portraitFactor * 1.17 - climbSlope * 0.45
 
   const heroCamX = _pPos.x + (refHero.cameraPos[0] - refHero.phoenixPos[0])
   const heroCamY = _pPos.y + (refHero.cameraPos[1] - refHero.phoenixPos[1])
@@ -378,10 +380,10 @@ export function sampleFlightUniverse(
   // Gentle left offset on desktop keeps the bottom-left reading dock clear without obscuring
   // flanking monuments along either side of the valley.
   const deskShiftLeft = isPortrait ? 0.0 : 1.05 * stageCompositionWeight
-  const mobShiftDown = isPortrait ? -0.55 * stageCompositionWeight : 0.0
+  const mobShiftUp = portraitFactor * 0.35 * stageCompositionWeight
   const leadDist = 6.2
   const chaseLookX = _pPos.x + _tangent.x * leadDist + _right.x * deskShiftLeft
-  const chaseLookY = _pPos.y + _tangent.y * leadDist + 0.16 + mobShiftDown
+  const chaseLookY = _pPos.y + _tangent.y * leadDist + 0.16 + mobShiftUp
   const chaseLookZ = _pPos.z + _tangent.z * leadDist + _right.z * deskShiftLeft
 
   _refLookPos.set(
@@ -399,11 +401,14 @@ export function sampleFlightUniverse(
           1.0
         )
 
-  // Steady cinematic FOV without speed-triggered zoom pumping
-  const refFov = THREE.MathUtils.lerp(refHero.cameraFov, 44.5, chaseWeight)
-  const refScale = THREE.MathUtils.lerp(refHero.phoenixScale, 0.88, chaseWeight)
+  // Dedicated portrait vertical FOV expands up to 72° so flanking monuments stay visible
+  // without extreme zoom or distortion; desktop stays untouched at 44.5°.
+  const targetChaseFov = THREE.MathUtils.lerp(44.5, 72.0, portraitFactor)
+  const targetChaseScale = THREE.MathUtils.lerp(0.88, 1.02, portraitFactor)
+  const refFov = THREE.MathUtils.lerp(refHero.cameraFov, targetChaseFov, chaseWeight)
+  const refScale = THREE.MathUtils.lerp(refHero.phoenixScale, targetChaseScale, chaseWeight)
 
-  const framed = computeProjectionInvariantCameraFrame(
+  const heroFramed = computeProjectionInvariantCameraFrame(
     [_pPos.x, _pPos.y, _pPos.z],
     [_refCamPos.x, _refCamPos.y, _refCamPos.z],
     [_refLookPos.x, _refLookPos.y, _refLookPos.z],
@@ -412,6 +417,22 @@ export function sampleFlightUniverse(
     safeAspect,
     p < 0.05 || p > 0.94 ? refHero.minHalfWidth : undefined
   )
+  // On portrait flight, blend smoothly from projection-invariant opening into dedicated portrait chase rig
+  const portraitRigBlend = portraitFactor * chaseWeight
+  const framed = {
+    cameraPos: [
+      THREE.MathUtils.lerp(heroFramed.cameraPos[0], _refCamPos.x, portraitRigBlend),
+      THREE.MathUtils.lerp(heroFramed.cameraPos[1], _refCamPos.y, portraitRigBlend),
+      THREE.MathUtils.lerp(heroFramed.cameraPos[2], _refCamPos.z, portraitRigBlend),
+    ] as [number, number, number],
+    cameraLookAt: [
+      THREE.MathUtils.lerp(heroFramed.cameraLookAt[0], _refLookPos.x, portraitRigBlend),
+      THREE.MathUtils.lerp(heroFramed.cameraLookAt[1], _refLookPos.y, portraitRigBlend),
+      THREE.MathUtils.lerp(heroFramed.cameraLookAt[2], _refLookPos.z, portraitRigBlend),
+    ] as [number, number, number],
+    cameraFov: THREE.MathUtils.lerp(heroFramed.cameraFov, refFov, portraitRigBlend),
+    phoenixScale: THREE.MathUtils.lerp(heroFramed.phoenixScale, refScale, portraitRigBlend),
+  }
 
   const cameraRoll = calmMode
     ? 0

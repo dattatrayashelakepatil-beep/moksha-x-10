@@ -2994,8 +2994,10 @@ export class PhoenixEngine {
           )
           const waiting = this.universeWorld.getWaitingForUpcoming()
           const profileFogFar = devicePerformanceManager.getProfile().universeFogFar
-          const targetNear = waiting ? 24 : Math.round(profileFogFar * 0.32)
-          const targetFar = waiting ? Math.min(72, profileFogFar) : profileFogFar
+          const mobileFogPad = this.viewportTier === 'mobile' ? 10 : 0
+          const effectiveFogFar = profileFogFar + mobileFogPad
+          const targetNear = waiting ? 24 : Math.round(effectiveFogFar * 0.32)
+          const targetFar = waiting ? Math.min(72, effectiveFogFar) : effectiveFogFar
           this.universeFog.near += (targetNear - this.universeFog.near) * 0.08
           this.universeFog.far += (targetFar - this.universeFog.far) * 0.08
         } else if (this.realms && sample) {

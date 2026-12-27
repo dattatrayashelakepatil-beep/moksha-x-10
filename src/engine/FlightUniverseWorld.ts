@@ -792,6 +792,8 @@ export class FlightUniverseWorld {
   private qualityScale = 1.0
   private cullWindow = 0.368
   private readonly isCompact: boolean
+  private readonly isMobileViewport: boolean
+  private readonly lateralScale: number
   private lastProgress = 0
   private scrollDirection: 'forward' | 'reverse' = 'forward'
   private waitingForUpcoming = false
@@ -810,6 +812,8 @@ export class FlightUniverseWorld {
   constructor(viewportTier: ViewportTier, qualityTier: QualityTier) {
     this.group.name = 'MokshaFlightUniverseWorld'
     this.isCompact = viewportTier === 'mobile' || qualityTier === 'performance'
+    this.isMobileViewport = viewportTier === 'mobile'
+    this.lateralScale = viewportTier === 'mobile' ? 0.74 : viewportTier === 'tablet' ? 0.88 : 1.0
     this.assetManager = new UniverseAssetManager(this.isCompact ? 2 : 3)
 
     // Keep station groups hidden until their essential assets are verified ready
@@ -1646,7 +1650,7 @@ export class FlightUniverseWorld {
     this.sampleFrame(progress)
     const pos = this._pt
       .clone()
-      .addScaledVector(this._right, lateralOffset)
+      .addScaledVector(this._right, lateralOffset * this.lateralScale)
       .addScaledVector(this._up, heightOffset)
     const flatForward = new THREE.Vector3(this._tan.x, 0, this._tan.z)
     if (flatForward.lengthSq() < 1e-4) flatForward.set(0, 0, -1)
@@ -2331,7 +2335,9 @@ export class FlightUniverseWorld {
     this.createdTextures.push(entranceArchTex)
     {
       const { pos, quat } = this.placeAlongStation(0.520, 0, 3.05, 0)
-      const archBannerGeo = new THREE.PlaneGeometry(8.6, 1.68)
+      const bannerW = this.isMobileViewport ? 6.8 : 8.6
+      const bannerH = this.isMobileViewport ? 1.33 : 1.68
+      const archBannerGeo = new THREE.PlaneGeometry(bannerW, bannerH)
       const archBannerMat = new THREE.MeshStandardMaterial({
         map: entranceArchTex,
         emissiveMap: entranceArchTex,
